@@ -219,7 +219,16 @@ const pkg = {
       this.profile.userId = user.id;
       this.profile.source = "clerk";
 
-      if (!this.profile.nicknameCustomized || !this.profile.nickname) {
+      const remoteName =
+        user.fullName ||
+        [user.firstName, user.lastName].filter(Boolean).join(" ").trim() ||
+        user.username ||
+        "";
+
+      if (remoteName) {
+        this.profile.nickname = remoteName.slice(0, 15);
+        this.profile.nicknameCustomized = false;
+      } else if (!this.profile.nickname) {
         this.profile.nickname = derivedName;
       }
 
