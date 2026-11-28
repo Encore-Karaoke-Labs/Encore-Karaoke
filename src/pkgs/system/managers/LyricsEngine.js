@@ -35,6 +35,12 @@ const SESSION_SYNC_RESYNC_SECONDS = 0.5;
 // on top of the current playback tempo.
 const SESSION_SYNC_CORRECTION_RATE = 0.5;
 
+const FINAL_LINE_MIN_READ_MS = 3000;
+const FINAL_LINE_READ_PER_CHAR_MS = 110;
+const FINAL_LINE_MAX_READ_MS = 10000;
+const FINAL_LINE_MIN_HOLD_MS = 2500;
+const FINAL_LINE_FADE_MS = 1500;
+
 export const COLOR_PALETTES = {
   white: {
     label: "White",
@@ -220,6 +226,9 @@ export default class LyricsEngine {
     this.midiLines = null;
     this.currentSongLineIndex = 0;
 
+    this.finalLineFadeWindow = null;
+    this._finalFadeNotified = false;
+
     this.currentMediaTime = 0;
     this.lastMediaTimeUpdate = null;
 
@@ -249,6 +258,9 @@ export default class LyricsEngine {
     this.clearOverlayLyrics();
     this._hasBroadcastInitialLyrics = false;
     this.currentSongLineIndex = 0;
+
+    this.finalLineFadeWindow = null;
+    this._finalFadeNotified = false;
 
     this.currentMediaTime = 0;
     this.lastMediaTimeUpdate = null;
@@ -451,6 +463,7 @@ export default class LyricsEngine {
       line2,
       isDuet: isDuet,
       isInterlude: Boolean(this.ctx.state.isInterludeActive),
+      fadeOut: Boolean(this._finalFadeNotified),
     };
 
     if (window.lyricsOverlay?.sendUpdate) {
@@ -784,6 +797,7 @@ export default class LyricsEngine {
       this.lyricMode = "midi";
       this.currentMidiLine1 = this.midiLines[0] || [];
       this.currentMidiLine2 = this.midiLines[1] || [];
+      this.finalLineFadeWindow = this._computeFinalLineFadeWindow();
 
       this._resolveRomajiForLine(0);
       this._resolveRomajiForLine(1);
@@ -808,6 +822,7 @@ export default class LyricsEngine {
         this.isLrcLine2Active = false;
         this.currentLrcIndex = -1;
         this.lrcChangeTime = 0;
+        this.finalLineFadeWindow = this._computeFinalLineFadeWindow();
 
         this.nextLineFadeStartMs = performance.now();
         this.nextLineFadeDurationMs = 500;
@@ -939,6 +954,7 @@ export default class LyricsEngine {
       isDuet: Boolean(this.ctx.state.isDuet),
       lyricCase: this.ctx.config.videoConfig?.lyricCase || "original",
       lyricAlignment: this.ctx.state.lyricAlignment || "center",
+      finalLineFadeWindow: this.finalLineFadeWindow,
     };
   }
 
@@ -991,6 +1007,14 @@ export default class LyricsEngine {
       this.nextLineFadeStartMs = performance.now();
       this.nextLineFadeDurationMs = 500;
     }
+
+    const remoteFadeWindow = data.finalLineFadeWindow;
+    this.finalLineFadeWindow =
+      remoteFadeWindow &&
+      Number.isFinite(remoteFadeWindow.start) &&
+      Number.isFinite(remoteFadeWindow.end)
+        ? remoteFadeWindow
+        : this._computeFinalLineFadeWindow();
 
     this.ctx.dom.lyricsCanvas
       .classOff("hidden")
@@ -1213,6 +1237,88 @@ export default class LyricsEngine {
         }
       }
     }
+  }
+
+  /**
+   * Builds the window in which the last lyric line fades away.
+   * @returns {{start:number,end:number}|null}
+   */
+  _computeFinalLineFadeWindow() {
+    const createWindow = (lineStart, lineEnd, charCount) => {
+      if (!Number.isFinite(lineStart) || !Number.isFinite(lineEnd)) return null;
+
+      const readingMs = Math.max(
+        FINAL_LINE_MIN_READ_MS,
+        Math.min(
+          FINAL_LINE_MAX_READ_MS,
+          charCount * FINAL_LINE_READ_PER_CHAR_MS,
+        ),
+      );
+      const sungSeconds = Math.max(0, lineEnd - lineStart);
+      const holdSeconds = Math.max(
+        FINAL_LINE_MIN_HOLD_MS / 1000,
+        readingMs / 1000 - sungSeconds,
+      );
+      const start = lineEnd + holdSeconds;
+
+      return {
+        start,
+        end: start + FINAL_LINE_FADE_MS / 1000,
+      };
+    };
+
+    if (this.lyricMode === "midi" && this.midiLines?.length) {
+      const lastLine = this.midiLines[this.midiLines.length - 1];
+      const visibleSyllables = (lastLine || []).filter((s) => !s.isHidden);
+      if (visibleSyllables.length === 0) return null;
+
+      const lineStart = Number(visibleSyllables[0].absoluteTime) || 0;
+      let lineEnd = lineStart;
+      let charCount = 0;
+
+      for (const syllable of visibleSyllables) {
+        const syllableEnd =
+          Number(syllable.endTime) ||
+          Number(syllable.absoluteTime) ||
+          lineStart;
+        lineEnd = Math.max(lineEnd, syllableEnd);
+        charCount += (syllable.text || "").length;
+      }
+
+      return createWindow(lineStart, lineEnd, charCount);
+    }
+
+    if (this.lyricMode !== "midi" && this.parsedLrc?.length) {
+      const lastLine = this.parsedLrc[this.parsedLrc.length - 1];
+      const previousLine = this.parsedLrc[this.parsedLrc.length - 2];
+      const estimatedDuration = previousLine
+        ? Math.max(0, lastLine.time - previousLine.time)
+        : 0;
+
+      return createWindow(
+        lastLine.time,
+        lastLine.time + estimatedDuration,
+        (lastLine.text || "").length,
+      );
+    }
+
+    return null;
+  }
+
+  /**
+   * @param {number} currentTime
+   * @returns {number} 1 while the final line is fully visible, falling to 0
+   * once its fade-out has completed.
+   */
+  _getFinalLineFadeAlpha(currentTime) {
+    const fadeWindow = this.finalLineFadeWindow;
+    if (!fadeWindow) return 1;
+    if (currentTime <= fadeWindow.start) return 1;
+    if (currentTime >= fadeWindow.end) return 0;
+
+    return (
+      1 - (currentTime - fadeWindow.start) / (fadeWindow.end - fadeWindow.start)
+    );
   }
 
   triggerLineFade() {
@@ -2181,6 +2287,16 @@ export default class LyricsEngine {
         Boolean(this.ctx.state.isLyricCustomizerVisible) &&
         !this.ctx.state.isInterludeActive;
 
+      const finalFadeAlpha = isCustomizerOpen
+        ? 1.0
+        : this._getFinalLineFadeAlpha(currentTime);
+
+      const isFinalFading = finalFadeAlpha < 1.0;
+      if (isFinalFading !== this._finalFadeNotified) {
+        this._finalFadeNotified = isFinalFading;
+        this.broadcastOverlayLyrics();
+      }
+
       const lineAlphas = this.renderableLines.map((line, lineIdx) => {
         if (isCustomizerOpen) {
           return 1.0;
@@ -2213,7 +2329,7 @@ export default class LyricsEngine {
       this.renderableLines.forEach((line, lineIdx) => {
         const cache = this.lineCaches[lineIdx];
         if (!cache || cache.w <= 0) return;
-        ctx.globalAlpha = lineAlphas[lineIdx];
+        ctx.globalAlpha = lineAlphas[lineIdx] * finalFadeAlpha;
         ctx.drawImage(cache.dim, cache.x, cache.y, cache.w, cache.h);
       });
 
@@ -2236,19 +2352,22 @@ export default class LyricsEngine {
         const isFirstLineGroup = isLrcMode
           ? this.currentLrcIndex <= 0
           : this.currentSongLineIndex === 0;
+        let lineAlpha = finalFadeAlpha;
 
         if (isLrcMode && line.isPreviousLine) {
-          ctx.globalAlpha = 1.0;
+          lineAlpha = finalFadeAlpha;
         } else if (isLrcMode && this.lrcChangeTime) {
-          ctx.globalAlpha = Math.min(
-            1.0,
-            Math.max(0, (performance.now() - this.lrcChangeTime) / 300),
-          );
+          lineAlpha =
+            Math.min(
+              1.0,
+              Math.max(0, (performance.now() - this.lrcChangeTime) / 300),
+            ) * finalFadeAlpha;
         } else if (isFirstLineGroup) {
-          ctx.globalAlpha = lineAlphas[lineIdx];
+          lineAlpha = lineAlphas[lineIdx] * finalFadeAlpha;
         } else if (line.isNextLine) {
-          ctx.globalAlpha = fadeProgress;
+          lineAlpha = fadeProgress * finalFadeAlpha;
         }
+        ctx.globalAlpha = lineAlpha;
         ctx.beginPath();
 
         line.syllables.forEach((s) => {
