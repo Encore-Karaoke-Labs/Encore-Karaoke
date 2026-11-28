@@ -127,6 +127,15 @@
         pointer-events: none;
       }
 
+      #overlay-root.fading-out {
+        opacity: 0;
+        transform: scale(0.97);
+        pointer-events: none;
+        transition:
+          opacity 1.5s ease,
+          transform 1.5s ease;
+      }
+
       .lyric-line {
         color: var(--color-default);
         font-size: var(--font-size);
@@ -372,12 +381,18 @@
             (!payload.line1 && !payload.line2)
           ) {
             root.classList.add("hidden");
+            root.classList.remove("fading-out");
             renderLine(line1El, null, false);
             renderLine(line2El, null, false);
             return;
           }
 
           root.classList.remove("hidden");
+          if (payload.fadeOut) {
+            root.classList.add("fading-out");
+          } else {
+            root.classList.remove("fading-out");
+          }
           if (payload.isInterlude) {
             root.classList.add("interlude");
           } else {
