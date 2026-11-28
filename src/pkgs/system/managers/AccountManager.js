@@ -829,7 +829,7 @@ export default class AccountManager {
         type: "password",
         icon: "lock-closed-outline",
         autocomplete: "new-password",
-        placeholder: "At least 8 characters",
+        placeholder: "At least 15 characters",
         decorate: (control, input) => this._addRevealToggle(control, input),
       });
 
@@ -1219,7 +1219,7 @@ export default class AccountManager {
 
       if (password.length < 8) {
         this._authFail(
-          "Use at least 8 characters for your new password.",
+          "Use at least 15 characters for your new password.",
           'input[name="new-password"]',
         );
         return;
