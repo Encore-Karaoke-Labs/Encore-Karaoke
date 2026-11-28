@@ -655,8 +655,8 @@ async function submitPasswordReset(
 ): Promise<ClerkAccountState> {
   const code = requireCode(payload?.code);
   const password = requirePassword(payload?.password, "Enter a new password.");
-  if (password.length < 8) {
-    throw new Error("Use at least 8 characters for your new password.");
+  if (password.length < 15) {
+    throw new Error("Use at least 15 characters for your new password.");
   }
   if (!pendingSignIn || pendingSignIn.mode !== "reset") {
     throw new Error("Request a new reset code to continue.");
