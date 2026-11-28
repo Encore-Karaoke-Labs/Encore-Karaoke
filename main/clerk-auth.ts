@@ -1,4 +1,11 @@
-import { BrowserWindow, ipcMain, session, shell, type Session } from "electron";
+import {
+  BrowserWindow,
+  ipcMain,
+  session,
+  shell,
+  type Event as ElectronEvent,
+  type Session,
+} from "electron";
 import { logger } from "./logger";
 import { appState } from "./state";
 import {
@@ -10,8 +17,8 @@ import {
   type ClerkProfileUpdate,
   type ClerkSessionResource,
   type ClerkSessionToken,
-  type ClerkSignInChallenge,
   type ClerkSignInAttempt,
+  type ClerkSignInChallenge,
   type ClerkSignInResponse,
   type ClerkTokenResponse,
   type ClerkUserResource,
@@ -31,6 +38,38 @@ const ACCOUNT_PORTAL_URL = "https://accounts.encorekaraoke.org";
 const ACCOUNT_SIGN_IN_URL = `${ACCOUNT_PORTAL_URL}/sign-in`;
 const ACCOUNT_SIGN_UP_URL = `${ACCOUNT_PORTAL_URL}/sign-up`;
 const ACCOUNT_PROFILE_URL = `${ACCOUNT_PORTAL_URL}/user`;
+const ACCOUNT_AUTH_CALLBACK_URL = `${ACCOUNT_PORTAL_URL}/auth/complete`;
+
+/**
+ * Without a `redirect_url`, Clerk sends the portal to its fallback landing
+ * page when a flow finishes instead of back to Encore. Point the hosted flow
+ * at our callback so the portal window can close itself and return the
+ * account, however long the user took to finish.
+ */
+function withAuthRedirect(url: string): string {
+  const target = new URL(url);
+  target.searchParams.set("redirect_url", ACCOUNT_AUTH_CALLBACK_URL);
+  return target.toString();
+}
+
+/**
+ * True for the callback and for Clerk's fallback landing page, which is where
+ * a finished flow ends up when the configured redirect is unavailable.
+ */
+function isAuthCompletionUrl(url: string): boolean {
+  if (url.startsWith(ACCOUNT_AUTH_CALLBACK_URL)) return true;
+
+  try {
+    const target = new URL(url);
+    const portal = new URL(ACCOUNT_PORTAL_URL);
+    return (
+      target.origin === portal.origin &&
+      (target.pathname === "/" || target.pathname === "")
+    );
+  } catch {
+    return false;
+  }
+}
 
 const PORTAL_POLL_INTERVAL_MS = 1500;
 const PORTAL_TIMEOUT_MS = 10 * 60 * 1000;
@@ -615,10 +654,7 @@ async function submitPasswordReset(
   payload: ClerkAuthPayload | undefined,
 ): Promise<ClerkAccountState> {
   const code = requireCode(payload?.code);
-  const password = requirePassword(
-    payload?.password,
-    "Enter a new password.",
-  );
+  const password = requirePassword(payload?.password, "Enter a new password.");
   if (password.length < 8) {
     throw new Error("Use at least 8 characters for your new password.");
   }
@@ -814,11 +850,72 @@ async function openPortalWindow(
       settled = true;
       clearInterval(pollTimer);
       clearTimeout(timeoutTimer);
+      win.webContents.off("will-navigate", handleAuthRedirect);
+      win.webContents.off("will-redirect", handleAuthRedirect);
+      win.webContents.off("did-navigate-in-page", handleAuthRedirectInPage);
       if (state.signedIn) cachedToken = null;
       portalWindow = null;
       if (!win.isDestroyed()) win.close();
       resolve(state);
     };
+
+    /**
+     * Clerk can finish a flow while its session is still settling, so give it
+     * a moment before falling back to the regular polling below.
+     */
+    async function completeFromAuthRedirect(): Promise<void> {
+      for (let attempt = 0; attempt < 8 && !settled; attempt += 1) {
+        if (attempt > 0) {
+          await new Promise((done) => setTimeout(done, 250));
+        }
+        if (settled) return;
+
+        try {
+          const state = await fetchAccountState();
+          if (state.signedIn) {
+            finish(state);
+            return;
+          }
+        } catch (error) {
+          logger.debug(
+            "CLERK",
+            `Portal redirect poll failed: ${String(error)}`,
+          );
+        }
+      }
+    }
+
+    function handleAuthRedirect(
+      event: ElectronEvent,
+      url: string,
+      _isInPlace: boolean,
+      isMainFrame: boolean,
+    ): void {
+      if (settled || !isMainFrame) return;
+      if (!isAuthCompletionUrl(url)) return;
+
+      if (url.startsWith(ACCOUNT_AUTH_CALLBACK_URL)) event.preventDefault();
+      void completeFromAuthRedirect();
+    }
+
+    /**
+     * The portal may also switch to the callback with client-side routing,
+     * which does not emit the navigation events above.
+     */
+    function handleAuthRedirectInPage(
+      _event: ElectronEvent,
+      url: string,
+      isMainFrame: boolean,
+    ): void {
+      if (settled || !isMainFrame) return;
+      if (!isAuthCompletionUrl(url)) return;
+
+      void completeFromAuthRedirect();
+    }
+
+    win.webContents.on("will-navigate", handleAuthRedirect);
+    win.webContents.on("will-redirect", handleAuthRedirect);
+    win.webContents.on("did-navigate-in-page", handleAuthRedirectInPage);
 
     win.webContents.on(
       "did-fail-load",
@@ -1005,11 +1102,17 @@ export function registerClerkIpc(): void {
   ipcMain.handle("clerk:get-state", () => fetchAccountState());
 
   ipcMain.handle("clerk:sign-in", () =>
-    openPortalWindow({ url: ACCOUNT_SIGN_IN_URL, awaitSignIn: true }),
+    openPortalWindow({
+      url: withAuthRedirect(ACCOUNT_SIGN_IN_URL),
+      awaitSignIn: true,
+    }),
   );
 
   ipcMain.handle("clerk:sign-up", () =>
-    openPortalWindow({ url: ACCOUNT_SIGN_UP_URL, awaitSignIn: true }),
+    openPortalWindow({
+      url: withAuthRedirect(ACCOUNT_SIGN_UP_URL),
+      awaitSignIn: true,
+    }),
   );
 
   ipcMain.handle(
@@ -1020,7 +1123,8 @@ export function registerClerkIpc(): void {
 
   ipcMain.handle(
     "clerk:sign-in-request-code",
-    (_event, payload: ClerkAuthPayload | undefined) => requestEmailCode(payload),
+    (_event, payload: ClerkAuthPayload | undefined) =>
+      requestEmailCode(payload),
   );
 
   ipcMain.handle(
