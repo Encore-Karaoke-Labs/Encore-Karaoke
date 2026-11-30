@@ -10,27 +10,19 @@ import os from "node:os";
 import path from "node:path";
 import qrcode from "qrcode";
 import { Server as SocketIOServer, type Socket } from "socket.io";
-import { io as ioClient, type Socket as ClientSocket } from "socket.io-client";
 import si from "systeminformation";
 import youtubesearchapi from "youtube-search-api";
 import { logger } from "./logger";
 import type { OverlayHub } from "./overlays";
 import { versionInformation } from "./runtime";
 import { appState } from "./state";
-import type { RemoteInfo } from "./types";
-
-const CLOUD_URL = "https://olive.nxw.pw:8443";
-const RELAY_URL = "https://enmoku.encorekaraoke.org/1.16.0/";
 
 export class WebServer {
   private readonly server: Express = express();
   private readonly serverHttp = http.createServer(this.server);
   private readonly io = new SocketIOServer(this.serverHttp);
   private readonly bonjourId = `encore-link-${crypto.randomUUID()}`;
-  private readonly knownRemotes: Record<string, RemoteInfo> = {};
   private localIp: string | null = null;
-  private activeRoomCode: string | null = null;
-  private cloudSocket: ClientSocket | null = null;
   private tryPort = 9864;
   private started = false;
 
@@ -49,7 +41,6 @@ export class WebServer {
     this.registerMiddleware();
     this.registerRoutes();
     this.detectLocalIp();
-    this.setupCloudRelay();
     this.registerSocketRelay();
     this.overlayHub.registerRoutes(this.server);
 
@@ -317,91 +308,6 @@ export class WebServer {
     });
   }
 
-  private setupCloudRelay(): void {
-    this.cloudSocket = ioClient(CLOUD_URL, {
-      query: { clientType: "host" },
-    });
-
-    this.cloudSocket.on("connect", () => {
-      logger.info(
-        "CLOUD",
-        `Successfully connected to EnMoku Cloud Relay at ${CLOUD_URL}`,
-      );
-    });
-
-    this.cloudSocket.on("room-created", (data: { roomCode: string }) => {
-      this.activeRoomCode = data.roomCode;
-      logger.info("CLOUD", `Cloud Room is ready! PIN: ${this.activeRoomCode}`);
-      this.io.to("karaoke-app").emit("cloud-status", {
-        connected: true,
-        roomCode: this.activeRoomCode,
-        relayUrl: RELAY_URL,
-      });
-    });
-
-    this.cloudSocket.on("connect_error", (err: Error) => {
-      logger.error(
-        "CLOUD",
-        `Connection to relay failed: ${err.message}. Will retry.`,
-      );
-      if (this.activeRoomCode !== null) {
-        this.activeRoomCode = null;
-        this.io.to("karaoke-app").emit("cloud-status", { connected: false });
-      }
-    });
-
-    this.cloudSocket.on("disconnect", (reason: string) => {
-      logger.warn("CLOUD", `Disconnected from relay: ${reason}`);
-      this.activeRoomCode = null;
-      this.io.to("karaoke-app").emit("cloud-status", { connected: false });
-    });
-
-    this.cloudSocket.on(
-      "remote-connected",
-      ({ identity }: { identity: string }) => {
-        logger.info("LINK", `Cloud Remote connected: ${identity}`);
-        this.knownRemotes[identity] = {
-          connectedAt: new Date().toISOString(),
-          type: "cloud",
-        };
-        this.io.to("karaoke-app").emit("join", { type: "remote", identity });
-      },
-    );
-
-    this.cloudSocket.on(
-      "remote-command",
-      (payload: { identity: string; data: unknown }) => {
-        logger.debug(
-          "LINK",
-          `Cloud Command from ${payload.identity}: ${JSON.stringify(payload.data)}`,
-        );
-        this.io.to("karaoke-app").emit("execute-command", payload);
-      },
-    );
-
-    this.cloudSocket.on(
-      "remote-disconnected",
-      ({ identity }: { identity: string }) => {
-        logger.info("LINK", `Cloud Remote disconnected: ${identity}`);
-        delete this.knownRemotes[identity];
-        this.io.to("karaoke-app").emit("leave", { type: "remote", identity });
-      },
-    );
-
-    this.server.get("/cloud_info", (_req: Request, res: Response) => {
-      if (!this.activeRoomCode) {
-        res
-          .status(503)
-          .json({ error: "Cloud relay not connected. Please wait." });
-        return;
-      }
-      res.json({
-        relayUrl: RELAY_URL,
-        roomCode: this.activeRoomCode,
-      });
-    });
-  }
-
   private registerSocketRelay(): void {
     this.io.on("connection", (socket: Socket) => {
       const clientType = socket.handshake.query.clientType as
@@ -410,26 +316,16 @@ export class WebServer {
       if (clientType === "app") {
         logger.info("LINK", "Main App connected to Socket");
         void socket.join("karaoke-app");
-        socket.emit("remotes", this.knownRemotes);
 
         socket.on(
           "sendData",
           (msg: { identity?: string; data: unknown } | undefined) => {
-            if (!msg) return;
-            if (msg.identity && msg.identity.startsWith("cloud_")) {
-              const actualSocketId = msg.identity.replace("cloud_", "");
-              this.cloudSocket?.emit("host-response", {
-                identity: actualSocketId,
-                data: msg.data,
-              });
-            } else if (msg.identity) {
-              this.io.to(msg.identity).emit("fromRemote", msg.data);
-            }
+            if (!msg || !msg.identity) return;
+            this.io.to(msg.identity).emit("fromRemote", msg.data);
           },
         );
         socket.on("broadcastData", (msg: unknown) => {
           socket.broadcast.emit("fromRemote", msg);
-          this.cloudSocket?.emit("host-broadcast", msg);
         });
         return;
       }
@@ -448,37 +344,6 @@ export class WebServer {
         });
         socket.on("disconnect", () => {
           logger.info("LINK", `Cashier portal disconnected: ${socket.id}`);
-        });
-        return;
-      }
-
-      if (clientType === "remote") {
-        logger.info("LINK", `Local Remote connected: ${socket.id}`);
-        this.io.to("karaoke-app").emit("join", {
-          type: clientType,
-          identity: socket.id,
-        });
-        this.knownRemotes[socket.id] = {
-          connectedAt: new Date().toISOString(),
-          type: "local",
-        };
-        socket.on("remote-command", (data: unknown) => {
-          logger.debug(
-            "LINK",
-            `Local Command from ${socket.id}: ${JSON.stringify(data)}`,
-          );
-          this.io.to("karaoke-app").emit("execute-command", {
-            identity: socket.id,
-            data,
-          });
-        });
-        socket.on("disconnect", () => {
-          logger.info("LINK", `Local Remote disconnected: ${socket.id}`);
-          this.io.to("karaoke-app").emit("leave", {
-            type: clientType,
-            identity: socket.id,
-          });
-          delete this.knownRemotes[socket.id];
         });
         return;
       }
