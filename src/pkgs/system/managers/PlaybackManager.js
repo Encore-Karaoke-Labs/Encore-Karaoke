@@ -316,8 +316,8 @@ export default class PlaybackManager {
       root.sessions.updateDiscordSessionRPC();
     }
 
-    if (root.network && root.network.socket) {
-      root.network.socket.emit("broadcastData", {
+    if (root.network) {
+      root.network.broadcastRemoteData({
         type: "now_playing",
         song: {
           ...song,
