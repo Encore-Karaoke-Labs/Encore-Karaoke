@@ -1720,8 +1720,8 @@ export default class SessionManager {
     if (this.ctx.state.chatHistory.length > 100)
       this.ctx.state.chatHistory.shift();
 
-    if (this.ctx.root.network && this.ctx.root.network.socket) {
-      this.ctx.root.network.socket.emit("broadcastData", {
+    if (this.ctx.root.network) {
+      this.ctx.root.network.broadcastRemoteData({
         type: "new_chat",
         message: msgObj,
       });
