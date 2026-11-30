@@ -1,13 +1,5 @@
 const EncoreEnv = {
-  isLocal:
-    ["localhost", "127.0.0.1", "::1", ""].includes(window.location.hostname) ||
-    /^\d{1,3}(\.\d{1,3}){3}$/.test(window.location.hostname) ||
-    window.location.hostname.endsWith(".local") ||
-    window.location.protocol === "file:",
-
   isSecure: window.isSecureContext,
-
-  cloudServerUrl: "https://olive.nxw.pw:8443",
 };
 
 class VirtualScroller {
@@ -50,37 +42,98 @@ class VirtualScroller {
 
 document.addEventListener("DOMContentLoaded", () => {
   console.log(
-    `[EnMoku] Environment: ${EncoreEnv.isLocal ? "LOCAL" : "CLOUD"} | Secure Context: ${EncoreEnv.isSecure}`,
+    `[EnMoku] Peer-to-peer mode | Secure Context: ${EncoreEnv.isSecure}`,
   );
 
   const urlParams = new URLSearchParams(window.location.search);
-  const roomPin = urlParams.get("room");
+  const hostPeerId = urlParams.get("peer");
 
   const loadingOverlay = document.getElementById("loading-overlay");
   const errorOverlay = document.getElementById("error-overlay");
   const errorMessage = document.getElementById("error-message");
 
-  let socketQuery = { clientType: "remote" };
+  const deviceId =
+    localStorage.getItem("encore_device_id") ||
+    "dev_" + Math.random().toString(36).substr(2, 9);
+  localStorage.setItem("encore_device_id", deviceId);
 
-  if (!roomPin && !EncoreEnv.isLocal) {
+  let remotePeer = null;
+  let remoteConn = null;
+
+  if (!hostPeerId) {
     loadingOverlay.classList.remove("active");
     errorMessage.innerHTML =
-      "No Room PIN provided.<br><br>Please scan the QR code displayed on the TV.";
+      "No Host ID provided.<br><br>Please scan the QR code displayed on the TV.";
     errorOverlay.classList.add("active");
     return;
   }
 
-  if (roomPin) {
-    socketQuery.room = roomPin;
+  if (typeof Peer === "undefined") {
+    loadingOverlay.classList.remove("active");
+    errorMessage.innerHTML =
+      "PeerJS failed to load.<br><br>Please reload the page.";
+    errorOverlay.classList.add("active");
+    return;
   }
 
-  const socketEndpoint = EncoreEnv.isLocal
-    ? window.location.origin
-    : EncoreEnv.cloudServerUrl;
+  function sendCommand(type, value, extra = {}) {
+    if (!remoteConn || !remoteConn.open) return false;
+    remoteConn.send({ type, value, ...extra });
+    return true;
+  }
 
-  const socket = io(socketEndpoint, {
-    query: { clientType: "remote", room: roomPin },
-  });
+  function connectToHost() {
+    remotePeer = new Peer({ debug: 1 });
+
+    remotePeer.on("open", () => {
+      remoteConn = remotePeer.connect(hostPeerId, {
+        reliable: true,
+        metadata: { clientType: "remote", deviceId },
+      });
+
+      remoteConn.on("open", () => {
+        loadingOverlay.classList.remove("active");
+        errorOverlay.classList.remove("active");
+
+        fullSongList = [];
+        sendCommand("get_song_list", "");
+        if (!myNickname) {
+          nickOverlay.classList.add("active");
+          nickInput.focus();
+        } else {
+          sendCommand("set_nickname", myNickname, { deviceId });
+        }
+      });
+
+      remoteConn.on("data", (payload) => handleRemotePayload(payload));
+
+      remoteConn.on("close", () => {
+        errorMessage.innerHTML =
+          "The Host Player disconnected or closed.<br><br>Session ended.";
+        errorOverlay.classList.add("active");
+      });
+
+      remoteConn.on("error", (err) => {
+        console.error("[EnMoku] Data connection error:", err);
+      });
+    });
+
+    remotePeer.on("error", (err) => {
+      console.error("[EnMoku] Peer error:", err);
+      loadingOverlay.classList.remove("active");
+      errorMessage.innerHTML =
+        "Connection failed.<br><br>Please ensure the Host Player is online and on the same network.";
+      errorOverlay.classList.add("active");
+    });
+
+    remotePeer.on("disconnected", () => {
+      try {
+        remotePeer.reconnect();
+      } catch (err) {
+        console.warn("[EnMoku] Could not reconnect:", err);
+      }
+    });
+  }
 
   let fullSongList = [],
     ytCache = [];
@@ -117,11 +170,6 @@ document.addEventListener("DOMContentLoaded", () => {
       return { label: "MIDI", color: "#D12F9E" };
     return { label: "RS", color: "#B02FD1" };
   }
-
-  const deviceId =
-    localStorage.getItem("encore_device_id") ||
-    "dev_" + Math.random().toString(36).substr(2, 9);
-  localStorage.setItem("encore_device_id", deviceId);
 
   let myNickname = localStorage.getItem("encore_nickname") || "";
   let chatMessages = [];
@@ -221,46 +269,12 @@ document.addEventListener("DOMContentLoaded", () => {
     },
   );
 
-  socket.on("connect", () => {
-    loadingOverlay.classList.remove("active");
-    errorOverlay.classList.remove("active");
-
-    fullSongList = [];
-    socket.emit("remote-command", { type: "get_song_list", value: "" });
-    if (!myNickname) {
-      nickOverlay.classList.add("active");
-      nickInput.focus();
-    } else {
-      socket.emit("remote-command", {
-        type: "set_nickname",
-        value: myNickname,
-        deviceId,
-      });
-    }
-  });
-
-  socket.on("connect_error", () => {
-    loadingOverlay.classList.remove("active");
-    errorMessage.innerHTML = `Connection failed.<br><br>Please ensure the ${EncoreEnv.isLocal ? "host device" : "Cloud Server"} is online.`;
-    errorOverlay.classList.add("active");
-  });
-
-  socket.on("host-disconnected", () => {
-    errorMessage.innerHTML =
-      "The Host Player disconnected or closed.<br><br>Session ended.";
-    errorOverlay.classList.add("active");
-  });
-
   nickSubmit.onclick = () => {
     if (nickInput.value.trim()) {
       myNickname = nickInput.value.trim();
       localStorage.setItem("encore_nickname", myNickname);
       nickOverlay.classList.remove("active");
-      socket.emit("remote-command", {
-        type: "set_nickname",
-        value: myNickname,
-        deviceId,
-      });
+      sendCommand("set_nickname", myNickname, { deviceId });
     }
   };
 
@@ -268,7 +282,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (e.key === "Enter") nickSubmit.onclick();
   });
 
-  socket.on("fromRemote", (payload) => {
+  function handleRemotePayload(payload) {
     if (payload.type === "songlist_chunk") {
       const isFirstChunk = fullSongList.length === 0;
       fullSongList = fullSongList.concat(payload.contents);
@@ -385,7 +399,7 @@ document.addEventListener("DOMContentLoaded", () => {
         showToast("Shaker connection failed.", true);
       });
     }
-  });
+  }
 
   function renderChat() {
     const isNearBottom =
@@ -447,22 +461,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
   chatInput.addEventListener("input", (e) => {
     if (e.target.value.trim().length > 0) {
-      socket.emit("remote-command", {
-        type: "typing_state",
-        value: true,
-      });
+      sendCommand("typing_state", true);
       clearTimeout(typingTimer);
       typingTimer = setTimeout(() => {
-        socket.emit("remote-command", {
-          type: "typing_state",
-          value: false,
-        });
+        sendCommand("typing_state", false);
       }, 2000);
     } else {
-      socket.emit("remote-command", {
-        type: "typing_state",
-        value: false,
-      });
+      sendCommand("typing_state", false);
       clearTimeout(typingTimer);
     }
   });
@@ -668,7 +673,7 @@ document.addEventListener("DOMContentLoaded", () => {
     await initCamera();
 
     if (localCameraStream) {
-      socket.emit("remote-command", { type: "request_camera_peer" });
+      sendCommand("request_camera_peer");
     }
   };
 
@@ -750,7 +755,7 @@ document.addEventListener("DOMContentLoaded", () => {
         console.warn("Vibration API not supported on this browser.");
       }
 
-      socket.emit("remote-command", { type: "request_instrument_peer" });
+      sendCommand("request_instrument_peer");
       window.addEventListener("devicemotion", handleMotion);
     } else {
       toggleShakerBtn.classList.remove("btn-primary");
@@ -772,12 +777,9 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("chat-send-btn").onclick = () => {
     const v = chatInput.value.trim();
     if (v) {
-      socket.emit("remote-command", { type: "chat_message", value: v });
+      sendCommand("chat_message", v);
       chatInput.value = "";
-      socket.emit("remote-command", {
-        type: "typing_state",
-        value: false,
-      });
+      sendCommand("typing_state", false);
       clearTimeout(typingTimer);
     }
   };
@@ -788,10 +790,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   document.querySelectorAll(".cheer-btn").forEach((btn) => {
     btn.onclick = () => {
-      socket.emit("remote-command", {
-        type: "send_cheer",
-        value: btn.getAttribute("data-cheer"),
-      });
+      sendCommand("send_cheer", btn.getAttribute("data-cheer"));
       showToast("Cheer Sent!");
     };
   });
@@ -799,7 +798,7 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("custom-cheer-btn").onclick = () => {
     const v = document.getElementById("custom-cheer-input").value.trim();
     if (!v) return showToast("Type a message to Cheer!");
-    socket.emit("remote-command", { type: "send_cheer", value: v });
+    sendCommand("send_cheer", v);
     document.getElementById("custom-cheer-input").value = "";
     showToast("Custom Cheer Sent!");
   };
@@ -863,10 +862,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (query) {
       ytLoader.classList.add("active");
       searchInput.blur();
-      socket.emit("remote-command", {
-        type: "client_yt_search",
-        value: query,
-      });
+      sendCommand("client_yt_search", query);
     } else {
       showToast("Enter a search term to find videos.");
     }
@@ -891,28 +887,20 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     localSearchTimeout = setTimeout(() => {
-      socket.emit("remote-command", {
-        type: "remote_local_search",
-        value: query,
-      });
+      sendCommand("remote_local_search", query);
     }, 250);
   });
 
   function reserveSong(song) {
-    if (song.isYouTube)
-      socket.emit("remote-command", { type: "reserve_yt", value: song });
-    else
-      socket.emit("remote-command", {
-        type: "reserve_code",
-        value: song.code,
-      });
+    if (song.isYouTube) sendCommand("reserve_yt", song);
+    else sendCommand("reserve_code", song.code);
   }
 
   document.querySelectorAll("button[data-type]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const type = btn.dataset.type;
       const value = btn.dataset.value;
-      socket.emit("remote-command", { type, value });
+      sendCommand(type, value);
     });
   });
 
@@ -925,4 +913,11 @@ document.addEventListener("DOMContentLoaded", () => {
     clearTimeout(toastTimeout);
     toastTimeout = setTimeout(() => toast.classList.remove("show"), 3000);
   }
+
+  window.addEventListener("beforeunload", () => {
+    if (remoteConn) remoteConn.close();
+    if (remotePeer) remotePeer.destroy();
+  });
+
+  connectToHost();
 });
