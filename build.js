@@ -117,6 +117,12 @@ Promise.all([buildMain, buildPreload, buildOS, buildWindows, buildCSS])
   .then(() => {
     console.log("Copying static assets...");
     copyRecursiveSync("src/libs", "dist/resources/static/libs");
+    if (fs.existsSync("node_modules/peerjs/dist/peerjs.min.js")) {
+      copyRecursiveSync(
+        "node_modules/peerjs/dist/peerjs.min.js",
+        "dist/resources/static/libs/peerjs.min.js",
+      );
+    }
     copyRecursiveSync("src/assets", "dist/resources/static/assets");
     copyRecursiveSync("src/remote", "dist/resources/static/remote");
     copyRecursiveSync("src/control", "dist/resources/static/control");
