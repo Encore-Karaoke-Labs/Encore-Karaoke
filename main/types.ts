@@ -109,11 +109,6 @@ export interface RPCSetPayload {
   };
 }
 
-export interface RemoteInfo {
-  connectedAt: string;
-  type: "cloud" | "local";
-}
-
 export type RecordingTrack = "video" | "mic" | "music";
 
 export interface StartRecordingPayload {
