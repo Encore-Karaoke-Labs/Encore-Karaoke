@@ -67,6 +67,15 @@ export default class EchoPlugin extends BasePlugin {
   }
 
   /**
+   * Returns the delay return without the dry signal for wet-only monitoring.
+   *
+   * @returns {AudioNode}
+   */
+  getWetOutput() {
+    return this.wetGain;
+  }
+
+  /**
    * Sets a specific parameter value with smooth exponential transition
    * @param {string} key - Parameter key (time, feedback, mix)
    * @param {number} value - New parameter value
