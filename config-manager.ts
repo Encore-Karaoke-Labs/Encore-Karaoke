@@ -24,6 +24,7 @@ export interface AudioConfig {
   musicRecordingVolume?: number;
   sessionVolume?: number;
   enableMicMonitor?: boolean;
+  micMonitorWetOnly?: boolean;
   guideMelodyPersistent?: boolean;
   guideMelodyIndex?: number;
 }
