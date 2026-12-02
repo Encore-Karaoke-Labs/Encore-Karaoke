@@ -88,6 +88,29 @@
   color: #89cff0;
 }
 
+.mixer-monitor-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-shrink: 0;
+}
+
+.chain-monitor-toggle {
+  justify-content: space-between;
+  padding: 0.6rem 1rem;
+  margin-bottom: 1rem;
+  border: 1px solid rgba(137, 207, 240, 0.25);
+  border-radius: 6px;
+  background: rgba(137, 207, 240, 0.06);
+}
+
+.mixer-monitor-label {
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  color: rgba(255, 255, 255, 0.65);
+}
+
 .mixer-header p {
   margin: 0.25rem 0 0 0;
   opacity: 0.6;
