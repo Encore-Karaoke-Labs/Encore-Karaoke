@@ -274,6 +274,8 @@ const pkg = {
     setPluginParameter: (pluginIndex, paramName, value) =>
       microphone.setPluginParameter(pluginIndex, paramName, value),
     setMicMonitorEnabled: (enabled) => microphone.setMicMonitorEnabled(enabled),
+    setMicMonitorWetOnly: (enabled) =>
+      microphone.setMicMonitorWetOnly(enabled),
     setMicMonitorVolume: (level) => microphone.setMicMonitorVolume(level),
     setMicRecordingVolume: (level) => microphone.setMicRecordingVolume(level),
     setMusicRecordingVolume: (level) =>
