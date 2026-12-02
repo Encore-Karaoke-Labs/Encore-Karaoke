@@ -110,6 +110,11 @@ export class ForteAudioCore {
 
       this.state.effects.micMonitorNode.connect(this.context.destination);
 
+      this.state.effects.micMonitorWetBus = this.context.createGain();
+      this.state.effects.micMonitorWetBus.connect(
+        this.state.effects.micMonitorNode,
+      );
+
       this.state.effects.sessionMonitorGain = this.context.createGain();
       this.state.effects.sessionMonitorGain.connect(this.masterGain);
 
@@ -160,6 +165,8 @@ export class ForteAudioCore {
 
       this.state.effects.enableMicMonitor =
         this.config.audioConfig?.enableMicMonitor ?? false;
+      this.state.effects.micMonitorWetOnly =
+        this.config.audioConfig?.micMonitorWetOnly ?? false;
 
       this.state.effects.micChainInput.connect(
         this.state.effects.micChainOutput,
@@ -405,6 +412,8 @@ export class ForteAudioCore {
         this.state.effects.micChainInput.disconnect();
       if (this.state.effects.micChainOutput)
         this.state.effects.micChainOutput.disconnect();
+      if (this.state.effects.micMonitorWetBus)
+        this.state.effects.micMonitorWetBus.disconnect();
       if (this.state.effects.micMonitorNode)
         this.state.effects.micMonitorNode.disconnect();
       if (this.state.effects.sessionMonitorGain)
