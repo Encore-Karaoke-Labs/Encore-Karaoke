@@ -187,8 +187,29 @@ export class ForteMicrophone {
       chainLength: this.state.effects.vocalChain.length,
     });
 
-    const { micChainInput, micChainOutput, micMonitorNode, vocalChain } =
-      this.state.effects;
+    const {
+      micChainInput,
+      micChainOutput,
+      micMonitorNode,
+      micMonitorWetBus,
+      vocalChain,
+    } = this.state.effects;
+
+    if (micMonitorNode && this.state.effects.micMonitorSource) {
+      try {
+        this.state.effects.micMonitorSource.disconnect(micMonitorNode);
+      } catch (e) {}
+      this.state.effects.micMonitorSource = null;
+    }
+
+    if (micMonitorWetBus) {
+      (this.state.effects.micMonitorWetSends || []).forEach((source) => {
+        try {
+          source.disconnect(micMonitorWetBus);
+        } catch (e) {}
+      });
+    }
+    this.state.effects.micMonitorWetSends = [];
 
     micChainInput.disconnect();
 
@@ -202,14 +223,26 @@ export class ForteMicrophone {
 
     lastNode.connect(micChainOutput);
 
-    if (micMonitorNode) {
-      try {
-        lastNode.disconnect(micMonitorNode);
-      } catch (e) {}
+    if (!micMonitorNode) return;
 
-      if (this.state.effects.enableMicMonitor) {
-        lastNode.connect(micMonitorNode);
-      }
+    if (!this.state.effects.enableMicMonitor) return;
+
+    const wetSources = this.state.effects.micMonitorWetOnly
+      ? vocalChain
+          .map((plugin) =>
+            typeof plugin.getWetOutput === "function"
+              ? plugin.getWetOutput()
+              : null,
+          )
+          .filter(Boolean)
+      : [];
+
+    if (micMonitorWetBus && wetSources.length > 0) {
+      wetSources.forEach((source) => source.connect(micMonitorWetBus));
+      this.state.effects.micMonitorWetSends = wetSources;
+    } else {
+      lastNode.connect(micMonitorNode);
+      this.state.effects.micMonitorSource = lastNode;
     }
   }
 
@@ -237,6 +270,25 @@ export class ForteMicrophone {
       window.config.setItem(
         "audioConfig.enableMicMonitor",
         this.state.effects.enableMicMonitor,
+      );
+    }
+
+    this.rebuildVocalChain();
+  }
+
+  /**
+   * Selects whether the monitor carries only the effect returns (wet) or the
+   * full processed chain including the dry signal.
+   *
+   * @param {boolean} enabled - True to monitor wet effects only.
+   */
+  setMicMonitorWetOnly(enabled) {
+    this.state.effects.micMonitorWetOnly = !!enabled;
+
+    if (window.config && typeof window.config.setItem === "function") {
+      window.config.setItem(
+        "audioConfig.micMonitorWetOnly",
+        this.state.effects.micMonitorWetOnly,
       );
     }
 
@@ -348,6 +400,7 @@ export class ForteMicrophone {
       micGain: this.state.effects.micGainInRecording,
       musicGain: this.state.effects.musicGainInRecording,
       micMonitorVolume: this.state.effects.micMonitorVolume,
+      micMonitorWetOnly: this.state.effects.micMonitorWetOnly,
       chain: chainState,
       rawConfig: this.state.effects.vocalChainConfig || [],
     };
