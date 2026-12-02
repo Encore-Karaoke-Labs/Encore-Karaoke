@@ -1,8 +1,10 @@
+import ToggleSwitch from "../components/ToggleSwitch.js";
 import Html from "../libs/html.js";
 
 const AVAILABLE_PLUGINS = [
   { name: "7-Band Graphic EQ", path: "/pkgs/plugins/EQ7Band.js" },
   { name: "Compressor", path: "/pkgs/plugins/Compressor.js" },
+  { name: "Convolution Reverb", path: "/pkgs/plugins/ConvolutionReverb.js" },
   { name: "Echo Delay", path: "/pkgs/plugins/EchoPlugin.js" },
   { name: "Noise Gate", path: "/pkgs/plugins/NoiseGate.js" },
   { name: "Parametric EQ", path: "/pkgs/plugins/ParametricEQ.js" },
@@ -372,6 +374,7 @@ export class MixerModule {
   _renderChain() {
     this.chainSection.clear();
     this.chainItems = [];
+    this.wetOnlyToggle = null;
 
     const isMusic = this.activeChannel === "music";
     const activeState = this._getActiveChainState() || {
@@ -392,6 +395,24 @@ export class MixerModule {
         )
         .appendTo(this.chainSection);
       return;
+    }
+
+    if (!isMusic) {
+      const monitorToggle = new Html("div")
+        .classOn("mixer-monitor-toggle", "chain-monitor-toggle")
+        .appendTo(this.chainSection);
+      new Html("span")
+        .classOn("mixer-monitor-label")
+        .text("EFFECT-ONLY MONITOR")
+        .appendTo(monitorToggle);
+      this.wetOnlyToggle = new ToggleSwitch({
+        checked: Boolean(this.state.micMonitorWetOnly),
+        ariaLabel: "Monitor only the effects",
+        onChange: (checked) => {
+          this.state.micMonitorWetOnly = checked;
+          this.Forte.setMicMonitorWetOnly?.(checked);
+        },
+      }).appendTo(monitorToggle);
     }
 
     new Html("h3")
