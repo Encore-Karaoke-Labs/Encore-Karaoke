@@ -25,6 +25,16 @@ export default class BasePlugin {
   }
 
   /**
+   * Returns the node carrying only this plugin's wet (effect) signal, or null
+   * when the plugin has no dry/wet split.
+   *
+   * @returns {AudioNode|null}
+   */
+  getWetOutput() {
+    return null;
+  }
+
+  /**
    * Disconnects all internal nodes to allow for clean removal.
    */
   disconnect() {
