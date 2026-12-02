@@ -113,6 +113,28 @@ export function registerAppIpc(): void {
     return result.filePaths[0].replace(/\\/g, "/");
   });
 
+  ipcMain.handle(
+    "select-impulse-response",
+    async (event: IpcMainInvokeEvent) => {
+      const win = BrowserWindow.fromWebContents(event.sender);
+      if (!win) return null;
+      const result = await dialog.showOpenDialog(win, {
+        title: "Select Impulse Response",
+        properties: ["openFile"],
+        filters: [
+          {
+            name: "Impulse Response Files",
+            extensions: ["wav", "aif", "aiff", "flac", "ogg", "mp3", "m4a"],
+          },
+          { name: "All Files", extensions: ["*"] },
+        ],
+      });
+
+      if (result.canceled || result.filePaths.length === 0) return null;
+      return result.filePaths[0].replace(/\\/g, "/");
+    },
+  );
+
   ipcMain.on("open-external", (_event: IpcMainEvent, url: string) => {
     if (
       typeof url === "string" &&
