@@ -18,8 +18,9 @@ export default class RecordingsManager {
 
     this.recOsdTimeout = null;
 
-    this.itemHeight = 85;
+    this.itemHeight = 96;
     this.renderedItems = new Map();
+    this.thumbnailRequests = new Map();
     this.listContent = null;
     this.scrollRaf = null;
 
@@ -209,6 +210,12 @@ export default class RecordingsManager {
     const displayTitle =
       rec.title.split("-").slice(0, -3).join("-") || rec.title;
 
+    const thumb = new Html("div").classOn("rec-thumb").appendTo(item);
+
+    new Html("div").classOn("rec-thumb-placeholder").text("▶").appendTo(thumb);
+
+    void this.loadThumbnail(thumb, rec, item);
+
     const infoCol = new Html("div")
       .styleJs({
         display: "flex",
@@ -264,6 +271,65 @@ export default class RecordingsManager {
     });
 
     return item;
+  }
+
+  /**
+   * Loads a row's thumbnail.
+   */
+  async loadThumbnail(thumb, rec, item) {
+    if (rec.thumbnailUnavailable) return;
+
+    try {
+      let thumbPath = rec.thumbnailPath;
+
+      if (!thumbPath) {
+        thumbPath = await this.requestThumbnail(rec);
+        if (!thumbPath) {
+          rec.thumbnailUnavailable = true;
+          return;
+        }
+
+        rec.thumbnailPath = thumbPath;
+      }
+
+      if (!item.elm.isConnected) return;
+
+      const link = await NetworkingUtility.getFileLink(thumbPath);
+      if (!item.elm.isConnected) return;
+
+      const img = new Html("img")
+        .attr({ alt: "", decoding: "async" })
+        .appendTo(thumb);
+
+      const reveal = () => {
+        if (item.elm.isConnected) thumb.classOn("loaded");
+      };
+
+      img.on("load", () => {
+        if (img.elm.decode) {
+          img.elm.decode().then(reveal).catch(reveal);
+        } else {
+          reveal();
+        }
+      });
+
+      img.attr({ src: link.href });
+    } catch {
+      // Keep the placeholder if the thumbnail cannot be loaded.
+    }
+  }
+
+  requestThumbnail(rec) {
+    let pending = this.thumbnailRequests.get(rec.id);
+
+    if (!pending) {
+      pending = window.desktopIntegration.ipc
+        .invoke("recording-thumbnail", rec.id)
+        .finally(() => this.thumbnailRequests.delete(rec.id));
+      this.thumbnailRequests.set(rec.id, pending);
+    }
+
+    return pending;
   }
 
   updateRecordingsHighlight() {
