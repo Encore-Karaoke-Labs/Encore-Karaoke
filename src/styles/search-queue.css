@@ -708,6 +708,127 @@
   border-left-color: #89cff0;
 }
 
+.rec-info {
+  display: flex;
+  flex-direction: column;
+  flex-grow: 1;
+  justify-content: center;
+  min-width: 0;
+}
+
+.rec-item-grid {
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 0.6rem;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.04);
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+}
+
+.rec-item.rec-item-grid.active,
+.rec-item.rec-item-grid:hover {
+  background-color: rgba(137, 207, 240, 0.18);
+  border-color: #89cff0;
+  box-shadow: 0 0 0 1px rgba(137, 207, 240, 0.45);
+}
+
+.rec-item-grid .rec-thumb {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  margin-right: 0;
+  border-radius: 0;
+}
+
+.rec-item-grid .rec-info {
+  padding: 0.5rem 0.75rem;
+  flex-grow: 1;
+}
+
+.rec-item-grid .rec-title {
+  font-size: 1.05rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rec-item-grid .rec-date {
+  font-size: 0.85rem;
+}
+
+.rec-item-grid .rec-del-btn {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  margin-left: 0;
+  background: rgba(10, 10, 20, 0.65);
+  z-index: 1;
+}
+
+.rec-view-toggle {
+  position: relative;
+  width: 96px;
+  height: 44px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  padding: 0;
+  border: 1px solid rgba(137, 207, 240, 0.4);
+  border-radius: 0.4rem;
+  background: rgba(10, 10, 20, 0.85);
+  cursor: var(--cursor-pointer), pointer;
+  user-select: none;
+  transition:
+    border-color 0.2s ease,
+    background-color 0.2s ease;
+}
+
+.rec-view-toggle:hover {
+  border-color: #89cff0;
+  background: rgba(137, 207, 240, 0.08);
+}
+
+.rec-view-toggle-knob {
+  position: absolute;
+  top: 50%;
+  left: 3px;
+  width: 42px;
+  height: 34px;
+  border-radius: 0.3rem;
+  background: #89cff0;
+  transform: translate(0, -50%);
+  transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+  z-index: 0;
+}
+
+.rec-view-toggle[aria-checked="false"] .rec-view-toggle-knob {
+  transform: translate(46px, -50%);
+}
+
+.rec-view-icon {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.35rem;
+  color: rgba(137, 207, 240, 0.55);
+  transition: color 0.2s ease;
+  z-index: 1;
+}
+
+.rec-view-toggle[aria-checked="true"] .rec-view-icon-grid,
+.rec-view-toggle[aria-checked="false"] .rec-view-icon-list {
+  color: #0a0a14;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rec-view-toggle-knob {
+    transition: none;
+  }
+}
+
 .rec-title {
   font-size: 1.6rem;
   font-weight: 700;
