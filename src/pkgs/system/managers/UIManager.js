@@ -1073,8 +1073,13 @@ export default class UIManager {
         padding: "1rem 1.5rem",
         borderBottom: "1px solid rgba(255, 255, 255, 0.2)",
         flexShrink: "0",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: "1rem",
       })
       .appendTo(recContent);
+    const recHeaderText = new Html("div").appendTo(recHeader);
     new Html("h1")
       .text("RECORDING SESSIONS")
       .styleJs({
@@ -1083,9 +1088,11 @@ export default class UIManager {
         letterSpacing: "0.1em",
         color: "#89cff0",
       })
-      .appendTo(recHeader);
+      .appendTo(recHeaderText);
     new Html("p")
-      .text("Navigate: Arrows | Play: Enter | Delete: Del | Close: ESC")
+      .text(
+        "Navigate: Arrows | Play: Enter | Delete: Del | View: G | Close: ESC",
+      )
       .styleJs({
         margin: "0.25rem 0 0 0",
         color: "#89cff0",
@@ -1093,7 +1100,31 @@ export default class UIManager {
         fontSize: "1rem",
         opacity: "0.6",
       })
+      .appendTo(recHeaderText);
+    dom.recViewToggle = new Html("div")
+      .classOn("rec-view-toggle")
+      .attr({
+        role: "switch",
+        "aria-checked": "true",
+        "aria-label": "Switch recording view",
+        title: "Switch to list view",
+      })
+      .on("click", (e) => {
+        e.stopPropagation();
+        this.ctx.root.recordings.toggleViewMode();
+      })
       .appendTo(recHeader);
+    new Html("span")
+      .classOn("rec-view-toggle-knob")
+      .appendTo(dom.recViewToggle);
+    new Html("ion-icon")
+      .classOn("rec-view-icon", "rec-view-icon-grid")
+      .attr({ name: "grid" })
+      .appendTo(dom.recViewToggle);
+    new Html("ion-icon")
+      .classOn("rec-view-icon", "rec-view-icon-list")
+      .attr({ name: "list" })
+      .appendTo(dom.recViewToggle);
 
     dom.recordingsList = new Html("div")
       .classOn("recordings-list")
