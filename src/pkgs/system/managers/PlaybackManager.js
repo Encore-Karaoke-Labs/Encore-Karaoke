@@ -14,6 +14,15 @@ export default class PlaybackManager {
     this.ytWarningTimer = null;
     this.ytAutoSkipTimer = null;
 
+    this.ytPlayer = null;
+    this.ytApiReady = false;
+    this.ytApiLoading = false;
+    this.ytApiLoadPromise = null;
+    this.ytVideoId = null;
+    this.ytPaused = false;
+    this.ytUsingApi = false;
+    this.ytFinishing = false;
+
     this.cdgRenderer = null;
     this.cdgRafId = null;
     this.currentCdgBitmap = null;
@@ -75,11 +84,31 @@ export default class PlaybackManager {
     }, warnAt);
 
     this.ytAutoSkipTimer = setTimeout(() => {
-      console.log("[Encore] Auto-skipping YouTube track.");
-      this.stopPlayer();
-      this.ctx.modules.bgv.start();
-      this.transitionAfterSong();
+      this.finishYoutubeTrack("Auto-skipping YouTube track.");
     }, totalMs);
+  }
+
+  /**
+   * Ends the current YouTube track and advances to the next one.
+   */
+  finishYoutubeTrack(reason) {
+    if (!this.ctx.state.currentSongIsYouTube || this.ytFinishing) return;
+
+    this.ytFinishing = true;
+    this.clearYoutubeTimers();
+    console.log(`[Encore] ${reason}`);
+    this.stopPlayer();
+    this.ctx.modules.bgv.start();
+    this.transitionAfterSong();
+    this.ytFinishing = false;
+  }
+
+  /**
+   * Handles the iFrame API's ENDED state.
+   */
+  handleYoutubeEnded() {
+    if (!this.ytUsingApi) return;
+    this.finishYoutubeTrack("YouTube track ended.");
   }
 
   extendYoutubeSkip() {
@@ -101,6 +130,246 @@ export default class PlaybackManager {
     this.ytAutoSkipTimer = null;
     this.ytWarningTimer = null;
     this.ctx.state.isYtSkipWarningActive = false;
+  }
+
+  /**
+   * Dynamically loads the official YouTube iFrame API script.
+   */
+  loadYouTubeApi() {
+    if (this.ytApiLoadPromise) return this.ytApiLoadPromise;
+    if (window.YT && window.YT.Player) {
+      this.ytApiReady = true;
+      return Promise.resolve();
+    }
+
+    this.ytApiLoadPromise = new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        reject(new Error("YouTube iframe API timeout"));
+      }, 10000);
+
+      window.onYouTubeIframeAPIReady = () => {
+        clearTimeout(timeout);
+        this.ytApiReady = true;
+        this.ytApiLoading = false;
+        resolve();
+      };
+
+      const tag = document.createElement("script");
+      tag.src = "https://www.youtube.com/iframe_api";
+      tag.async = true;
+      tag.onerror = () => {
+        clearTimeout(timeout);
+        this.ytApiLoading = false;
+        reject(new Error("Failed to load YouTube iframe API"));
+      };
+      document.head.appendChild(tag);
+      this.ytApiLoading = true;
+    });
+
+    return this.ytApiLoadPromise;
+  }
+
+  /**
+   * Rebuilds the YouTube iframe inside its container.
+   */
+  resetYouTubeIframe() {
+    const dom = this.ctx.dom;
+    if (!dom.ytContainer) return null;
+
+    this.destroyYouTubePlayer();
+    dom.ytContainer.elm.querySelectorAll("iframe").forEach((el) => el.remove());
+    dom.ytIframe = new Html("iframe").appendTo(dom.ytContainer);
+    return dom.ytIframe;
+  }
+
+  /**
+   * Attempts to play a YouTube video using the official iFrame API.
+   */
+  async startYouTubeApiPlayer(videoId, autoplay) {
+    const dom = this.ctx.dom;
+
+    try {
+      await this.loadYouTubeApi();
+    } catch (e) {
+      console.error("[YouTube] API load failed:", e);
+      return false;
+    }
+
+    if (!window.YT || !window.YT.Player) return false;
+
+    this.resetYouTubeIframe();
+    dom.ytIframe.attr({
+      src: `https://www.youtube.com/embed/${videoId}?enablejsapi=1&autoplay=${
+        autoplay ? 1 : 0
+      }&cc_load_policy=0&rel=0`,
+      allow:
+        "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share",
+    });
+
+    return new Promise((resolve) => {
+      let watchdog = null;
+      let poller = null;
+      let readyTimeout = null;
+      let settled = false;
+
+      const clearTimers = () => {
+        if (watchdog) clearTimeout(watchdog);
+        if (poller) clearInterval(poller);
+        if (readyTimeout) clearTimeout(readyTimeout);
+        watchdog = null;
+        poller = null;
+        readyTimeout = null;
+      };
+
+      const finish = (ok) => {
+        if (settled) return;
+        settled = true;
+        clearTimers();
+        if (!ok) {
+          try {
+            player.destroy();
+          } catch (e) {}
+          this.ytPlayer = null;
+        }
+        resolve(ok);
+      };
+
+      const player = new window.YT.Player(dom.ytIframe.elm, {
+        events: {
+          onReady: () => {
+            if (settled) return;
+            this.ytPlayer = player;
+            this.ytPaused = !autoplay;
+            this.setYouTubeVolume(this.ctx.state.volume);
+            this.disableYouTubeCaptions(player);
+
+            if (!autoplay) {
+              finish(true);
+              return;
+            }
+
+            watchdog = setTimeout(() => {
+              try {
+                const state = player.getPlayerState?.();
+                const loaded = player.getVideoLoadedFraction?.() ?? 0;
+                if ((state === -1 || state === 0) && loaded === 0) {
+                  console.warn("[YouTube] Video unavailable, falling back.");
+                  finish(false);
+                } else {
+                  finish(true);
+                }
+              } catch (e) {
+                finish(false);
+              }
+            }, 6000);
+
+            poller = setInterval(() => {
+              try {
+                const state = player.getPlayerState?.();
+                if (state === 1 || state === 2 || state === 3) {
+                  finish(true);
+                }
+              } catch (e) {
+                finish(false);
+              }
+            }, 500);
+          },
+          onStateChange: (e) => {
+            if (
+              this.ytPlayer !== player ||
+              !this.ctx.state.currentSongIsYouTube
+            ) {
+              return;
+            }
+
+            const playerState = window.YT?.PlayerState;
+            const ended = playerState
+              ? e.data === playerState.ENDED
+              : e.data === 0;
+
+            if (ended) this.handleYoutubeEnded();
+          },
+          onError: (e) => {
+            console.error("[YouTube] Player error:", e.data);
+            finish(false);
+          },
+        },
+      });
+
+      readyTimeout = setTimeout(() => {
+        finish(false);
+      }, 8000);
+    });
+  }
+
+  /**
+   * Turns off captions on the official API player.
+   */
+  disableYouTubeCaptions(player = this.ytPlayer) {
+    if (!player) return;
+    try {
+      player.setOption?.("captions", "track", {});
+    } catch (e) {}
+    try {
+      player.unloadModule?.("captions");
+    } catch (e) {}
+  }
+
+  /**
+   * Sets volume on the active YouTube API player (0-1).
+   */
+  setYouTubeVolume(vol) {
+    if (!this.ytPlayer) return;
+    try {
+      this.ytPlayer.setVolume(Math.round(Math.max(0, Math.min(1, vol)) * 100));
+    } catch (e) {}
+  }
+
+  /**
+   * Toggles play/pause on the active YouTube API player.
+   */
+  toggleYouTubePause() {
+    if (!this.ytPlayer) return;
+    try {
+      if (this.ytPaused) {
+        this.ytPlayer.playVideo();
+        this.ytPaused = false;
+      } else {
+        this.ytPlayer.pauseVideo();
+        this.ytPaused = true;
+      }
+    } catch (e) {}
+  }
+
+  /**
+   * Destroys the YouTube API player and clears related state.
+   */
+  destroyYouTubePlayer() {
+    if (this.ytPlayer) {
+      try {
+        this.ytPlayer.destroy();
+      } catch (e) {}
+      this.ytPlayer = null;
+    }
+    this.ytUsingApi = false;
+    this.ytPaused = false;
+  }
+
+  /**
+   * Falls back to the legacy cross-origin embed for videos that
+   * cannot be controlled via the official iFrame API.
+   */
+  ytFallback(videoId) {
+    const dom = this.ctx.dom;
+    this.resetYouTubeIframe();
+    dom.ytIframe.attr({
+      src: `https://cdpn.io/pen/debug/oNPzxKo?v=${videoId}&autoplay=1&cc_load_policy=3`,
+      allow:
+        "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share",
+    });
+    this.ytPlayer = null;
+    this.ytUsingApi = false;
+    this.ytPaused = false;
   }
 
   /**
@@ -338,26 +607,37 @@ export default class PlaybackManager {
       Forte.stopTrack();
       Forte.togglePianoRollVisibility(false);
 
-      try {
-        state.windowsVolume = await window.volume.getVolume();
-      } catch (e) {}
-      let maxVolume = state.windowsVolume;
-      try {
-        window.volume.setVolume(state.volume * maxVolume);
-      } catch (e) {}
-
       modules.bgv.stop();
       dom.bgvContainer.classOn("hidden");
       dom.ytContainer.classOff("hidden");
-      dom.ytIframe.attr({
-        src: `https://cdpn.io/pen/debug/oNPzxKo?v=${song.path.substring(5)}&autoplay=1&cc_load_policy=3`,
-        allow:
-          "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share",
-      });
 
-      if (!song.isLive && song.durationText) {
-        const seconds = this.parseDuration(song.durationText);
-        if (seconds > 0) this.scheduleYoutubeSkip(seconds);
+      const videoId = song.path.substring(5);
+      this.ytVideoId = videoId;
+
+      let apiOk = false;
+      try {
+        apiOk = await this.startYouTubeApiPlayer(videoId, true);
+      } catch (e) {
+        console.error("[YouTube] API player setup threw:", e);
+      }
+
+      if (apiOk) {
+        this.ytUsingApi = true;
+        this.setYouTubeVolume(state.volume);
+      } else {
+        this.ytUsingApi = false;
+        this.ytFallback(videoId);
+        try {
+          state.windowsVolume = await window.volume.getVolume();
+        } catch (e) {}
+        try {
+          window.volume.setVolume(state.volume * state.windowsVolume);
+        } catch (e) {}
+      }
+
+      if (!song.isLive && !apiOk) {
+        const fallbackSeconds = this.parseDuration(song.durationText);
+        if (fallbackSeconds > 0) this.scheduleYoutubeSkip(fallbackSeconds);
       }
 
       dom.lyricsCanvas.classOn("hidden");
@@ -684,6 +964,10 @@ export default class PlaybackManager {
     if (state.mode !== "player" || state.isTransitioning) return;
 
     if (state.currentSongIsYouTube) {
+      if (this.ytUsingApi && this.ytPlayer) {
+        this.toggleYouTubePause();
+        return;
+      }
       modules.infoBar.showTemp(
         "PAUSE",
         "Cannot pause on YouTube tracks.",
@@ -750,6 +1034,7 @@ export default class PlaybackManager {
     dom.introCard.classOff("visible").classOff("exiting");
     dom.ytContainer.classOn("hidden");
     dom.ytIframe.attr({ src: "" });
+    this.destroyYouTubePlayer();
     this.clearYoutubeTimers();
     if (this.cdgRafId) {
       cancelAnimationFrame(this.cdgRafId);
@@ -770,7 +1055,7 @@ export default class PlaybackManager {
       dom.lyricsCanvas.styleJs({ opacity: "1", pointerEvents: "all" });
     if (this.ctx.root.lyrics) this.ctx.root.lyrics.reset();
 
-    if (state.currentSongIsYouTube) {
+    if (state.currentSongIsYouTube && !this.ytUsingApi) {
       try {
         window.volume.setVolume(state.windowsVolume);
       } catch (e) {}
@@ -780,6 +1065,9 @@ export default class PlaybackManager {
     state.currentSongIsYouTube = false;
     state.currentSongIsMultiplexed = false;
     state.currentSongIsStandaloneVideo = false;
+    this.ytUsingApi = false;
+    this.ytPaused = false;
+    this.ytVideoId = null;
     state.currentSong = null;
     this.ctx.root.syncSetlistOverlay?.();
 
