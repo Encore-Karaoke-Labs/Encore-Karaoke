@@ -1,3 +1,4 @@
+import IconButton from "../../../components/IconButton.js";
 import Html from "../../../libs/html.js";
 import NetworkingUtility from "../../../libs/networkingUtility.js";
 
@@ -18,13 +19,23 @@ export default class RecordingsManager {
 
     this.recOsdTimeout = null;
 
+    /** @type {"grid" | "list"} */
+    this.viewMode = "grid";
+    this.columns = 1;
     this.itemHeight = 96;
+    this.cardHeight = 96;
+    this.cardWidth = 0;
+    this.gridGap = 16;
+    this.gridPadding = 24;
+
     this.renderedItems = new Map();
     this.thumbnailRequests = new Map();
     this.listContent = null;
     this.scrollRaf = null;
+    this.resizeTimeout = null;
 
     this.boundHandleScroll = this.handleScroll.bind(this);
+    this.boundHandleResize = this.handleResize.bind(this);
   }
 
   init() {
@@ -32,6 +43,29 @@ export default class RecordingsManager {
       overflowY: "auto",
       position: "relative",
     });
+
+    this.ctx.dom.recordingsList.elm.addEventListener(
+      "scroll",
+      this.boundHandleScroll,
+    );
+    window.addEventListener("resize", this.boundHandleResize);
+
+    this.updateViewToggle();
+
+    void window.config
+      .getItem("uiConfig.recordingsView")
+      .then((saved) => {
+        if (saved !== "grid" && saved !== "list") return;
+        if (saved === this.viewMode) return;
+
+        this.viewMode = saved;
+        this.updateViewToggle();
+
+        if (this.ctx.state.isRecordingsOpen) {
+          this.renderRecordings();
+        }
+      })
+      .catch(() => {});
   }
 
   /**
@@ -81,12 +115,9 @@ export default class RecordingsManager {
     const state = this.ctx.state;
     const dom = this.ctx.dom;
 
-    dom.recordingsList.elm.removeEventListener(
-      "scroll",
-      this.boundHandleScroll,
-    );
     dom.recordingsList.clear();
     this.renderedItems.clear();
+    this.listContent = null;
     state.recordingsData = [];
 
     try {
@@ -108,20 +139,7 @@ export default class RecordingsManager {
       }
 
       state.recordingsData = recordings;
-
-      const totalHeight = state.recordingsData.length * this.itemHeight;
-      this.listContent = new Html("div")
-        .styleJs({
-          height: `${totalHeight}px`,
-          position: "relative",
-          width: "100%",
-        })
-        .appendTo(dom.recordingsList);
-
-      dom.recordingsList.elm.addEventListener("scroll", this.boundHandleScroll);
-
-      this.renderVisibleItems();
-      this.updateRecordingsHighlight();
+      this.renderRecordings();
     } catch (e) {
       new Html("div")
         .styleJs({
@@ -135,6 +153,121 @@ export default class RecordingsManager {
         .text("Failed to load recordings.")
         .appendTo(dom.recordingsList);
     }
+  }
+
+  /**
+   * Rebuilds the list and virtualization geometry from the current data.
+   */
+  renderRecordings() {
+    const state = this.ctx.state;
+    const dom = this.ctx.dom;
+
+    if (!state.recordingsData.length) return;
+
+    dom.recordingsList.clear();
+    this.renderedItems.clear();
+    this.listContent = null;
+
+    this.computeLayout();
+
+    const totalHeight = this.getContentHeight();
+    this.listContent = new Html("div")
+      .styleJs({
+        height: `${totalHeight}px`,
+        position: "relative",
+        width: "100%",
+        flexShrink: "0",
+      })
+      .appendTo(dom.recordingsList);
+
+    this.renderVisibleItems();
+    this.updateRecordingsHighlight();
+  }
+
+  /**
+   * Works out the column count and card dimensions for the current mode.
+   */
+  computeLayout() {
+    const width = this.ctx.dom.recordingsList.elm.clientWidth || 800;
+
+    if (this.viewMode === "list") {
+      this.columns = 1;
+      this.cardWidth = width;
+      this.cardHeight = 96;
+      this.itemHeight = 96;
+      return;
+    }
+
+    const gap = 16;
+    const padding = 24;
+    const minCardWidth = 250;
+    const available = Math.max(minCardWidth, width - padding * 2);
+
+    this.columns = Math.max(
+      1,
+      Math.floor((available + gap) / (minCardWidth + gap)),
+    );
+    this.gridGap = gap;
+    this.gridPadding = padding;
+    this.cardWidth = Math.floor(
+      (available - gap * (this.columns - 1)) / this.columns,
+    );
+    this.cardHeight = Math.round((this.cardWidth * 9) / 16) + 78;
+    this.itemHeight = this.cardHeight + gap;
+  }
+
+  getContentHeight() {
+    const count = this.ctx.state.recordingsData.length;
+    const bottomSpace = 32;
+
+    if (this.viewMode === "list") {
+      return count * this.itemHeight + bottomSpace;
+    }
+
+    return Math.ceil(count / this.columns) * this.itemHeight + bottomSpace;
+  }
+
+  getNavigationColumns() {
+    return this.viewMode === "grid" ? this.columns : 1;
+  }
+
+  /**
+   * Switches between the grid and list views and remembers the choice.
+   */
+  toggleViewMode() {
+    if (!this.ctx.state.isRecordingsOpen) return;
+
+    this.viewMode = this.viewMode === "grid" ? "list" : "grid";
+    window.config.setItem("uiConfig.recordingsView", this.viewMode);
+    this.updateViewToggle();
+
+    if (this.ctx.state.recordingsData.length) {
+      this.renderRecordings();
+    }
+  }
+
+  updateViewToggle() {
+    const toggle = this.ctx.dom.recViewToggle;
+    if (!toggle) return;
+
+    const isGrid = this.viewMode === "grid";
+    const label = isGrid ? "Switch to list view" : "Switch to grid view";
+
+    toggle.attr({
+      "aria-checked": isGrid ? "true" : "false",
+      "aria-label": label,
+      title: label,
+    });
+  }
+
+  handleResize() {
+    if (!this.ctx.state.isRecordingsOpen) return;
+
+    if (this.resizeTimeout) clearTimeout(this.resizeTimeout);
+    this.resizeTimeout = setTimeout(() => {
+      this.resizeTimeout = null;
+      if (this.ctx.state.recordingsData.length) this.renderRecordings();
+    }, 150);
   }
 
   handleScroll() {
@@ -154,13 +287,17 @@ export default class RecordingsManager {
     const clientHeight = container.clientHeight || window.innerHeight;
 
     const buffer = 3;
-    const startIndex = Math.max(
+    const firstRow = Math.max(
       0,
       Math.floor(scrollTop / this.itemHeight) - buffer,
     );
+    const lastRow =
+      Math.floor((scrollTop + clientHeight) / this.itemHeight) + buffer;
+
+    const startIndex = firstRow * this.columns;
     const endIndex = Math.min(
       state.recordingsData.length - 1,
-      Math.floor((scrollTop + clientHeight) / this.itemHeight) + buffer,
+      (lastRow + 1) * this.columns - 1,
     );
 
     const visibleIndices = new Set();
@@ -188,15 +325,29 @@ export default class RecordingsManager {
 
   createRecordingItemDOM(idx, rec) {
     const state = this.ctx.state;
+    const isGrid = this.viewMode === "grid";
+    const row = isGrid ? Math.floor(idx / this.columns) : idx;
+    const column = isGrid ? idx % this.columns : 0;
+
+    const position = isGrid
+      ? {
+          top: `${row * this.itemHeight}px`,
+          left: `${this.gridPadding + column * (this.cardWidth + this.gridGap)}px`,
+          width: `${this.cardWidth}px`,
+          height: `${this.cardHeight}px`,
+        }
+      : {
+          top: `${row * this.itemHeight}px`,
+          left: "0",
+          right: "0",
+          height: `${this.itemHeight}px`,
+        };
 
     const item = new Html("div")
-      .classOn("rec-item")
+      .classOn("rec-item", isGrid ? "rec-item-grid" : "rec-item-list")
       .styleJs({
         position: "absolute",
-        top: `${idx * this.itemHeight}px`,
-        left: "0",
-        right: "0",
-        height: `${this.itemHeight}px`,
+        ...position,
         cursor: "var(--cursor-pointer)",
         margin: "0",
         boxSizing: "border-box",
@@ -216,58 +367,38 @@ export default class RecordingsManager {
 
     void this.loadThumbnail(thumb, rec, item);
 
-    const infoCol = new Html("div")
-      .styleJs({
-        display: "flex",
-        flexDirection: "column",
-        flexGrow: "1",
-        justifyContent: "center",
-      })
-      .appendTo(item);
+    const infoCol = new Html("div").classOn("rec-info").appendTo(item);
 
     new Html("div").classOn("rec-title").text(displayTitle).appendTo(infoCol);
 
     new Html("div")
       .classOn("rec-date")
-      .text(new Date(rec.date).toLocaleString())
+      .text(
+        new Date(rec.date).toLocaleString(undefined, {
+          dateStyle: "medium",
+          timeStyle: "short",
+        }),
+      )
       .appendTo(infoCol);
 
-    const deleteBtn = new Html("div")
-      .text("✕")
-      .styleJs({
-        color: "rgba(255, 85, 85, 0.5)",
-        cursor: "var(--cursor-pointer)",
-        fontWeight: "bold",
-        fontSize: "1.5rem",
-        padding: "0.5rem 1rem",
-        marginLeft: "1rem",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        transition: "color 0.2s ease, transform 0.2s ease",
-      })
-      .appendTo(item);
+    new IconButton({
+      as: "div",
+      icon: "trash",
+      className: ["queue-del-btn", "rec-del-btn"],
+      title: "Delete recording",
+      ariaLabel: "Delete recording",
+      stopPropagation: true,
+      onClick: () => {
+        state.highlightedRecordingIndex = idx;
+        this.updateRecordingsHighlight();
+        this.openDeletePrompt(rec);
+      },
+    }).appendTo(item);
 
-    deleteBtn.elm.onmouseover = () =>
-      deleteBtn.styleJs({ color: "#ff5555", transform: "scale(1.2)" });
-    deleteBtn.elm.onmouseout = () =>
-      deleteBtn.styleJs({
-        color: "rgba(255, 85, 85, 0.5)",
-        transform: "scale(1)",
-      });
-
-    item.on("click", (e) => {
-      if (e.target === deleteBtn.elm) return;
+    item.on("click", () => {
       state.highlightedRecordingIndex = idx;
       this.updateRecordingsHighlight();
       this.playRecording(rec);
-    });
-
-    deleteBtn.on("click", (e) => {
-      e.stopPropagation();
-      state.highlightedRecordingIndex = idx;
-      this.updateRecordingsHighlight();
-      this.openDeletePrompt(rec);
     });
 
     return item;
@@ -341,13 +472,33 @@ export default class RecordingsManager {
       item[isHi ? "classOn" : "classOff"]("active");
     }
 
-    const targetTop = state.highlightedRecordingIndex * this.itemHeight;
-    const targetBottom = targetTop + this.itemHeight;
+    const targetIndex = state.highlightedRecordingIndex;
+    const isGrid = this.viewMode === "grid";
+    const row = isGrid ? Math.floor(targetIndex / this.columns) : targetIndex;
+    const totalRows = isGrid
+      ? Math.ceil(state.recordingsData.length / this.columns)
+      : state.recordingsData.length;
 
-    if (targetTop < container.scrollTop) {
-      container.scrollTop = targetTop;
-    } else if (targetBottom > container.scrollTop + container.clientHeight) {
-      container.scrollTop = targetBottom - container.clientHeight;
+    const style = getComputedStyle(container);
+    const paddingTop = parseFloat(style.paddingTop) || 0;
+    const paddingBottom = parseFloat(style.paddingBottom) || 0;
+
+    const targetTop = paddingTop + row * this.itemHeight;
+    const targetBottom =
+      targetTop + (isGrid ? this.cardHeight : this.itemHeight);
+
+    if (row === 0) {
+      container.scrollTop = 0;
+    } else if (row === totalRows - 1) {
+      container.scrollTop = container.scrollHeight;
+    } else if (targetTop < container.scrollTop + paddingTop) {
+      container.scrollTop = targetTop - paddingTop;
+    } else if (
+      targetBottom >
+      container.scrollTop + container.clientHeight - paddingBottom
+    ) {
+      container.scrollTop =
+        targetBottom - container.clientHeight + paddingBottom;
     }
   }
 
