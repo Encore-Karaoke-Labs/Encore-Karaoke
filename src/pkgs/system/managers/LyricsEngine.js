@@ -225,6 +225,7 @@ export default class LyricsEngine {
     this.renderableLines = [];
     this.midiLines = null;
     this.currentSongLineIndex = 0;
+    this.midiLinePhaseStart = 0;
 
     this.finalLineFadeWindow = null;
     this._finalFadeNotified = false;
@@ -258,6 +259,7 @@ export default class LyricsEngine {
     this.clearOverlayLyrics();
     this._hasBroadcastInitialLyrics = false;
     this.currentSongLineIndex = 0;
+    this.midiLinePhaseStart = 0;
 
     this.finalLineFadeWindow = null;
     this._finalFadeNotified = false;
@@ -400,12 +402,134 @@ export default class LyricsEngine {
     return COLOR_PALETTES[colorKey] || COLOR_PALETTES.white;
   }
 
+  /**
+   * Anchors the top/bottom line cycle at the most recent interlude that has
+   * finished before the given line.
+   * @param {number} [lineIndex]
+   */
+  syncMidiLinePhaseToIndex(lineIndex = this.currentSongLineIndex) {
+    if (!this.midiLines || this.midiLines.length === 0) {
+      this.midiLinePhaseStart = 0;
+      return;
+    }
+
+    const lineStart = this.midiLines[lineIndex]?.[0]?.absoluteTime;
+    let anchor = 0;
+
+    if (Number.isFinite(lineStart) && Array.isArray(this.interludes)) {
+      for (const interlude of this.interludes) {
+        if (!interlude || interlude.end > lineStart) continue;
+
+        for (let i = anchor; i < this.midiLines.length; i++) {
+          const start = this.midiLines[i]?.[0]?.absoluteTime;
+          if (Number.isFinite(start) && start >= interlude.end) {
+            anchor = i;
+            break;
+          }
+        }
+      }
+    }
+
+    this.midiLinePhaseStart = anchor;
+  }
+
+  /**
+   * Returns 0 when a MIDI line should render at the top and 1 when it should
+   * render at the bottom.
+   * @param {number} [lineIndex]
+   * @returns {0|1}
+   */
+  getMidiLinePhase(lineIndex = this.currentSongLineIndex) {
+    this.syncMidiLinePhaseToIndex(lineIndex);
+    const phaseStart = this.midiLinePhaseStart ?? 0;
+    return (((lineIndex - phaseStart) % 2) + 2) % 2;
+  }
+
+  /**
+   * Returns true when the given MIDI line is the last line before an
+   * interlude.
+   * @param {number} [lineIndex]
+   * @returns {boolean}
+   */
+  isLineBeforeInterlude(lineIndex = this.currentSongLineIndex) {
+    if (
+      !this.midiLines ||
+      !Array.isArray(this.interludes) ||
+      this.interludes.length === 0
+    ) {
+      return false;
+    }
+
+    const currentLine = this.midiLines[lineIndex];
+    const nextLine = this.midiLines[lineIndex + 1];
+    if (
+      !currentLine ||
+      currentLine.length === 0 ||
+      !nextLine ||
+      nextLine.length === 0
+    ) {
+      return false;
+    }
+
+    let currentEnd = Number.NEGATIVE_INFINITY;
+    for (const syllable of currentLine) {
+      const end = Number(
+        Number.isFinite(syllable.endTime)
+          ? syllable.endTime
+          : syllable.absoluteTime,
+      );
+      if (Number.isFinite(end)) currentEnd = Math.max(currentEnd, end);
+    }
+
+    const nextStart = Number(nextLine[0]?.absoluteTime);
+    if (!Number.isFinite(currentEnd) || !Number.isFinite(nextStart)) {
+      return false;
+    }
+
+    return this.interludes.some(
+      (interlude) =>
+        interlude &&
+        interlude.start >= currentEnd &&
+        interlude.start < nextStart,
+    );
+  }
+
+  /**
+   * Rebuilds the pair of MIDI lines that should be written to the top and
+   * bottom lyric rows for the current line index.
+   */
+  updateCurrentMidiLinePair() {
+    if (!this.midiLines || this.midiLines.length === 0) return;
+
+    const idx = this.currentSongLineIndex;
+    const isLastLine =
+      this.midiLines.length >= 2 && idx === this.midiLines.length - 1;
+    const pairWithPrevious = isLastLine || this.isLineBeforeInterlude(idx);
+    const isTopLine = this.getMidiLinePhase(idx) === 0;
+
+    if (pairWithPrevious) {
+      if (isTopLine) {
+        this.currentMidiLine1 = this.midiLines[idx] || [];
+        this.currentMidiLine2 = this.midiLines[idx - 1] || [];
+      } else {
+        this.currentMidiLine1 = this.midiLines[idx - 1] || [];
+        this.currentMidiLine2 = this.midiLines[idx] || [];
+      }
+    } else if (isTopLine) {
+      this.currentMidiLine1 = this.midiLines[idx] || [];
+      this.currentMidiLine2 = this.midiLines[idx + 1] || [];
+    } else {
+      this.currentMidiLine2 = this.midiLines[idx] || [];
+      this.currentMidiLine1 = this.midiLines[idx + 1] || [];
+    }
+  }
+
   broadcastOverlayLyrics() {
     if (!this.renderableLines || this.renderableLines.length === 0) return;
 
     const isMidi = Boolean(this.midiLines && this.midiLines.length > 0);
     const isLine1Active = isMidi
-      ? this.currentSongLineIndex % 2 === 0
+      ? this.getMidiLinePhase() === 0
       : !this.isLrcLine2Active;
 
     const isDuet = Boolean(this.ctx.state.isDuet);
@@ -795,6 +919,7 @@ export default class LyricsEngine {
       this.allMidiSyllables = allSyllables;
       this.midiLines = lines;
       this.lyricMode = "midi";
+      this.midiLinePhaseStart = 0;
       this.currentMidiLine1 = this.midiLines[0] || [];
       this.currentMidiLine2 = this.midiLines[1] || [];
       this.finalLineFadeWindow = this._computeFinalLineFadeWindow();
@@ -1365,27 +1490,7 @@ export default class LyricsEngine {
     }
 
     if (this.midiLines && this.midiLines.length > 0) {
-      const idx = this.currentSongLineIndex;
-      const isLastLine =
-        this.midiLines.length >= 2 && idx === this.midiLines.length - 1;
-
-      if (isLastLine) {
-        if (idx % 2 === 0) {
-          this.currentMidiLine1 = this.midiLines[idx] || [];
-          this.currentMidiLine2 = this.midiLines[idx - 1] || [];
-        } else {
-          this.currentMidiLine1 = this.midiLines[idx - 1] || [];
-          this.currentMidiLine2 = this.midiLines[idx] || [];
-        }
-      } else {
-        if (idx % 2 === 0) {
-          this.currentMidiLine1 = this.midiLines[idx] || [];
-          this.currentMidiLine2 = this.midiLines[idx + 1] || [];
-        } else {
-          this.currentMidiLine2 = this.midiLines[idx] || [];
-          this.currentMidiLine1 = this.midiLines[idx + 1] || [];
-        }
-      }
+      this.updateCurrentMidiLinePair();
     } else if (
       this.lyricMode !== "midi" &&
       this.parsedLrc &&
@@ -1790,11 +1895,12 @@ export default class LyricsEngine {
         this.midiLines.length >= 2 &&
         this.currentSongLineIndex === this.midiLines.length - 1;
 
-      const isLine1Active = this.currentSongLineIndex % 2 === 0;
-      const isLine1Next = !isLastLine && !isLine1Active;
-      const isLine2Next = !isLastLine && isLine1Active;
-      const isLine1Prev = isLastLine && !isLine1Active;
-      const isLine2Prev = isLastLine && isLine1Active;
+      const isLine1Active = this.getMidiLinePhase() === 0;
+      const pairWithPrevious = isLastLine || this.isLineBeforeInterlude();
+      const isLine1Next = !pairWithPrevious && !isLine1Active;
+      const isLine2Next = !pairWithPrevious && isLine1Active;
+      const isLine1Prev = pairWithPrevious && !isLine1Active;
+      const isLine2Prev = pairWithPrevious && isLine1Active;
 
       buildLineLayout(this.currentMidiLine1, isLine1Next, isLine1Prev, 0);
       buildLineLayout(this.currentMidiLine2, isLine2Next, isLine2Prev, 1);
@@ -2463,36 +2569,7 @@ export default class LyricsEngine {
         if (this.currentSongLineIndex !== newLineIndex) {
           this.currentSongLineIndex = newLineIndex;
           this.triggerLineFade();
-
-          const isLastLine =
-            this.midiLines.length >= 2 &&
-            this.currentSongLineIndex === this.midiLines.length - 1;
-
-          if (isLastLine) {
-            if (this.currentSongLineIndex % 2 === 0) {
-              this.currentMidiLine1 =
-                this.midiLines[this.currentSongLineIndex] || [];
-              this.currentMidiLine2 =
-                this.midiLines[this.currentSongLineIndex - 1] || [];
-            } else {
-              this.currentMidiLine1 =
-                this.midiLines[this.currentSongLineIndex - 1] || [];
-              this.currentMidiLine2 =
-                this.midiLines[this.currentSongLineIndex] || [];
-            }
-          } else {
-            if (this.currentSongLineIndex % 2 === 0) {
-              this.currentMidiLine1 =
-                this.midiLines[this.currentSongLineIndex] || [];
-              this.currentMidiLine2 =
-                this.midiLines[this.currentSongLineIndex + 1] || [];
-            } else {
-              this.currentMidiLine2 =
-                this.midiLines[this.currentSongLineIndex] || [];
-              this.currentMidiLine1 =
-                this.midiLines[this.currentSongLineIndex + 1] || [];
-            }
-          }
+          this.updateCurrentMidiLinePair();
 
           this.calculateLyricLayout();
           this.requestCanvasCacheUpdate = true;
@@ -2560,6 +2637,11 @@ export default class LyricsEngine {
         } else {
           if (this.ctx.state.isInterludeActive) {
             this.ctx.state.isInterludeActive = false;
+            if (this.midiLines && this.midiLines.length > 0) {
+              this.updateCurrentMidiLinePair();
+              this.calculateLyricLayout();
+              this.requestCanvasCacheUpdate = true;
+            }
             this.ctx.dom.interludeOverlay.classOff("visible");
             this.ctx.dom.lyricsCanvas.classOff("interlude-hidden");
             if (this.ctx.dom.interludeProgress)
