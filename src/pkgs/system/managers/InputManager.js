@@ -1493,9 +1493,13 @@ export default class InputManager {
       this.ctx.dom.sessionRemoteVideo.elm.volume = state.volume;
 
     if (state.currentSongIsYouTube) {
-      try {
-        window.volume.setVolume(state.volume * state.windowsVolume);
-      } catch (e) {}
+      if (this.ctx.root.playback?.ytUsingApi) {
+        this.ctx.root.playback.setYouTubeVolume(state.volume);
+      } else {
+        try {
+          window.volume.setVolume(state.volume * state.windowsVolume);
+        } catch (e) {}
+      }
     }
 
     const p = Math.round(state.volume * 100);
