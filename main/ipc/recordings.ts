@@ -40,6 +40,9 @@ const TRACK_FILES: Record<RecordingTrack, string> = {
   music: "Instrumental-Track.webm",
 };
 
+const THUMBNAIL_FILE = "Thumbnail.jpg";
+const THUMBNAIL_WIDTH = 320;
+
 const activeRecordings = new Map<string, ActiveRecording>();
 
 function getRecordingsDir(): string {
@@ -176,6 +179,109 @@ async function finalizeAudioStems(dir: string): Promise<void> {
 }
 
 /**
+ * Captures a preview frame from a recording's video.
+ */
+async function generateThumbnail(
+  sessionPath: string,
+  videoPath: string,
+): Promise<string | null> {
+  const target = path.join(sessionPath, THUMBNAIL_FILE);
+
+  if (fs.existsSync(target)) return target;
+  if (!fs.existsSync(getFfmpegPath())) return null;
+
+  const temp = path.join(sessionPath, `Thumbnail.${randomUUID()}.jpg`);
+
+  for (const offset of [5, 1, 0]) {
+    const captured = await runFfmpeg([
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-y",
+      "-ss",
+      String(offset),
+      "-i",
+      videoPath,
+      "-frames:v",
+      "1",
+      "-an",
+      "-vf",
+      `scale=${THUMBNAIL_WIDTH}:-2`,
+      "-q:v",
+      "3",
+      "-f",
+      "image2",
+      temp,
+    ]);
+
+    if (captured) {
+      try {
+        const stat = await fs.promises.stat(temp);
+        if (stat.size > 0) {
+          await fs.promises.rename(temp, target);
+          return target;
+        }
+      } catch {
+        // Fall through to the next timestamp.
+      }
+    }
+
+    await fs.promises.rm(temp, { force: true }).catch(() => {});
+  }
+
+  return null;
+}
+
+const pendingThumbnails = new Map<string, Promise<string | null>>();
+let activeThumbnailJobs = 0;
+const thumbnailJobQueue: Array<() => void> = [];
+const MAX_CONCURRENT_THUMBNAIL_JOBS = 2;
+
+/**
+ * Runs a thumbnail job once a concurrency slot is free.
+ */
+async function withThumbnailSlot<T>(job: () => Promise<T>): Promise<T> {
+  if (activeThumbnailJobs >= MAX_CONCURRENT_THUMBNAIL_JOBS) {
+    await new Promise<void>((resolve) => thumbnailJobQueue.push(resolve));
+  }
+
+  activeThumbnailJobs++;
+  try {
+    return await job();
+  } finally {
+    activeThumbnailJobs--;
+    thumbnailJobQueue.shift()?.();
+  }
+}
+
+/**
+ * Generates a thumbnail if needed, de-duplicating concurrent requests.
+ */
+function ensureThumbnail(
+  sessionPath: string,
+  videoPath: string,
+): Promise<string | null> {
+  const existing = pendingThumbnails.get(sessionPath);
+  if (existing) return existing;
+
+  const job = withThumbnailSlot(() =>
+    generateThumbnail(sessionPath, videoPath),
+  ).finally(() => pendingThumbnails.delete(sessionPath));
+
+  pendingThumbnails.set(sessionPath, job);
+  return job;
+}
+
+/**
+ * Validates a recording directory name supplied by the renderer.
+ */
+function isSafeRecordingId(id: string): boolean {
+  return (
+    Boolean(id) && !id.includes("..") && !id.includes("/") && !id.includes("\\")
+  );
+}
+
+/**
  * Rewrites the streamed video into a seekable file.
  */
 async function finalizeVideo(dir: string): Promise<void> {
@@ -259,6 +365,7 @@ export function registerRecordingsIpc(): void {
         title: string;
         date: number;
         videoPath: string;
+        thumbnailPath: string | null;
       }> = [];
 
       for (const item of items) {
@@ -275,6 +382,11 @@ export function registerRecordingsIpc(): void {
               title: item.name,
               date: stat.mtimeMs,
               videoPath: videoPath,
+              thumbnailPath: fs.existsSync(
+                path.join(sessionPath, THUMBNAIL_FILE),
+              )
+                ? path.join(sessionPath, THUMBNAIL_FILE)
+                : null,
             });
           }
         }
@@ -288,14 +400,32 @@ export function registerRecordingsIpc(): void {
   });
 
   ipcMain.handle(
+    "recording-thumbnail",
+    async (_event: IpcMainInvokeEvent, dirName: string) => {
+      if (!isSafeRecordingId(dirName)) return null;
+
+      const sessionPath = path.join(getRecordingsDir(), dirName);
+      const videoPath = path.join(sessionPath, "Mix-Video.webm");
+
+      if (!fs.existsSync(videoPath)) return null;
+
+      try {
+        return await ensureThumbnail(sessionPath, videoPath);
+      } catch (error) {
+        const err = error as Error;
+        logger.warn(
+          "SYSTEM",
+          `Failed to create thumbnail for ${dirName}: ${err.message}`,
+        );
+        return null;
+      }
+    },
+  );
+
+  ipcMain.handle(
     "delete-recording",
     async (_event: IpcMainInvokeEvent, dirName: string) => {
-      if (
-        !dirName ||
-        dirName.includes("..") ||
-        dirName.includes("/") ||
-        dirName.includes("\\")
-      ) {
+      if (!isSafeRecordingId(dirName)) {
         return false;
       }
       const targetPath = path.join(getRecordingsDir(), dirName);
@@ -461,6 +591,10 @@ export function registerRecordingsIpc(): void {
 
         await finalizeVideo(recording.dir);
         await finalizeAudioStems(recording.dir);
+        await ensureThumbnail(
+          recording.dir,
+          path.join(recording.dir, TRACK_FILES.video),
+        );
         await fs.promises.rm(path.join(recording.dir, RECORDING_MARKER), {
           force: true,
         });
