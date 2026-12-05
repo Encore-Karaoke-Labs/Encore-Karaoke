@@ -365,30 +365,50 @@ export default class InputManager {
       e.preventDefault();
       if (e.key === "Escape" || e.key === "Backspace") {
         recordings.toggleRecordingsList(false);
-      } else if (e.key === "ArrowUp") {
-        const newIdx = Math.max(0, state.highlightedRecordingIndex - 1);
+      } else if (
+        e.key === "ArrowUp" ||
+        e.key === "ArrowDown" ||
+        e.key === "ArrowLeft" ||
+        e.key === "ArrowRight"
+      ) {
+        const total = state.recordingsData.length;
+        if (total === 0) return;
+
+        const columns = recordings.getNavigationColumns();
+        if (
+          columns === 1 &&
+          (e.key === "ArrowLeft" || e.key === "ArrowRight")
+        ) {
+          return;
+        }
+
+        const current = state.highlightedRecordingIndex;
+        let newIdx = current;
+
+        if (e.key === "ArrowUp") {
+          newIdx = Math.max(0, current - columns);
+        } else if (e.key === "ArrowDown") {
+          newIdx = Math.min(total - 1, current + columns);
+        } else if (columns > 1 && e.key === "ArrowLeft") {
+          if (current % columns !== 0) newIdx = current - 1;
+        } else if (columns > 1 && e.key === "ArrowRight") {
+          if (current % columns !== columns - 1 && current + 1 < total) {
+            newIdx = current + 1;
+          }
+        }
+
         if (state.mode !== "player") {
-          if (newIdx === state.highlightedRecordingIndex)
-            this.playNavSfx("out_of_bounds");
+          if (newIdx === current) this.playNavSfx("out_of_bounds");
           else this.playNavSfx("nav");
         }
-        state.highlightedRecordingIndex = newIdx;
-        recordings.updateRecordingsHighlight();
-      } else if (e.key === "ArrowDown") {
-        const newIdx = Math.min(
-          state.recordingsData.length - 1,
-          state.highlightedRecordingIndex + 1,
-        );
-        if (state.mode !== "player") {
-          if (newIdx === state.highlightedRecordingIndex)
-            this.playNavSfx("out_of_bounds");
-          else this.playNavSfx("nav");
-        }
+
         state.highlightedRecordingIndex = newIdx;
         recordings.updateRecordingsHighlight();
       } else if (e.key === "Enter") {
         const rec = state.recordingsData[state.highlightedRecordingIndex];
         if (rec) recordings.playRecording(rec);
+      } else if (e.key.toLowerCase() === "g") {
+        recordings.toggleViewMode();
       } else if (e.key === "Delete") {
         const rec = state.recordingsData[state.highlightedRecordingIndex];
         if (rec) recordings.openDeletePrompt(rec);
