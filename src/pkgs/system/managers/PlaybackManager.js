@@ -970,7 +970,7 @@ export default class PlaybackManager {
       }
       modules.infoBar.showTemp(
         "PAUSE",
-        "Cannot pause on YouTube tracks.",
+        "Cannot pause on this YouTube track.",
         3000,
       );
       return;
