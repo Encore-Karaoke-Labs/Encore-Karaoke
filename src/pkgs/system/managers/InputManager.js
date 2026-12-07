@@ -476,12 +476,8 @@ export default class InputManager {
         }
 
         const result = ui.moveQueueSong(idx, target);
-        if (result?.success && result.moved) {
-          this.ctx.modules.infoBar.showTemp(
-            "QUEUE",
-            direction < 0 ? "Song moved up." : "Song moved down.",
-            2000,
-          );
+        if (!result?.success) {
+          this.ctx.modules.infoBar.showTemp("QUEUE", result.reason, 2000);
           setTimeout(() => this.ctx.modules.infoBar.showDefault(), 2000);
         }
       };
