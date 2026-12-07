@@ -22,6 +22,7 @@
         /* Default & Active Line Colors */
         --color-default: #ffffff;
         --color-active: #ffffff;
+        --dim-opacity: 0.42;
         --stroke-active: #010141;
         --stroke-width-active: 6px;
         --shadow-active: 0 4px 12px rgba(0, 0, 0, 0.85);
@@ -155,6 +156,40 @@
 
       .lyric-content {
         display: inline-block;
+        paint-order: stroke fill;
+      }
+
+      .segment {
+        display: inline-block;
+        position: relative;
+        white-space: pre;
+        vertical-align: baseline;
+      }
+
+      .seg-base {
+        display: inline-block;
+        white-space: pre;
+        opacity: var(--dim-opacity);
+      }
+
+      .lyric-line.next .seg-base {
+        opacity: 0.7;
+      }
+
+      .seg-fill {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        white-space: pre;
+        pointer-events: none;
+        clip-path: inset(0 100% 0 0);
+        will-change: clip-path;
+      }
+
+      .lyric-content,
+      .seg-base,
+      .seg-fill {
         paint-order: stroke fill;
       }
 
@@ -304,6 +339,12 @@
 
         let disconnectTimer = null;
 
+        const WIPE_SYNC_GRACE_SECONDS = 1.25;
+        const WIPE_SYNC_OFFSET_SECONDS = 0.08;
+        let wipeRafId = null;
+        let wipeSegments = [];
+        const wipeClock = { time: 0, at: 0, playing: false, rate: 1 };
+
         function showStatus(text) {
           statusText.textContent = text;
           statusBadge.classList.add("visible");
@@ -322,7 +363,120 @@
             .replace(/'/g, "&#039;");
         }
 
-        function renderLine(lineEl, lineData, isActive) {
+        function syncWipeClock(payload) {
+          if (!payload) return;
+          const time = Number(payload.time);
+          if (!Number.isFinite(time)) return;
+          const rate = Number(payload.rate);
+          wipeClock.time = time;
+          wipeClock.at = performance.now();
+          wipeClock.playing = payload.playing !== false;
+          wipeClock.rate =
+            Number.isFinite(rate) && rate > 0
+              ? Math.max(0.25, Math.min(4, rate))
+              : 1;
+        }
+
+        function currentWipeTime() {
+          let time = wipeClock.time + WIPE_SYNC_OFFSET_SECONDS;
+          if (wipeClock.playing) {
+            const elapsed = (performance.now() - wipeClock.at) / 1000;
+            time +=
+              Math.max(0, Math.min(elapsed, WIPE_SYNC_GRACE_SECONDS)) *
+              wipeClock.rate;
+          }
+          return time;
+        }
+
+        function segmentProgress(segment, time) {
+          if (time >= segment.end) return 1;
+          if (time <= segment.start) return 0;
+          const duration = segment.end - segment.start;
+          return duration > 0 ? (time - segment.start) / duration : 1;
+        }
+
+        function applyWipe(time, force) {
+          if (wipeSegments.length === 0) return;
+          for (let i = 0; i < wipeSegments.length; i++) {
+            const segment = wipeSegments[i];
+            const progress = segmentProgress(segment, time);
+            if (!force) {
+              if (progress === segment.progress) continue;
+              if (
+                progress !== 0 &&
+                progress !== 1 &&
+                Math.abs(progress - segment.progress) < 0.002
+              ) {
+                continue;
+              }
+            }
+            segment.progress = progress;
+            segment.fill.style.clipPath =
+              "inset(0 " + ((1 - progress) * 100).toFixed(2) + "% 0 0)";
+          }
+        }
+
+        function stopWipeLoop() {
+          if (wipeRafId !== null) {
+            cancelAnimationFrame(wipeRafId);
+            wipeRafId = null;
+          }
+        }
+
+        function wipeTick() {
+          wipeRafId = null;
+          if (!wipeSegments.length || root.classList.contains("hidden")) {
+            return;
+          }
+          const time = currentWipeTime();
+          applyWipe(time, false);
+
+          if (
+            wipeClock.playing &&
+            wipeSegments.some(function (segment) {
+              return time < segment.end;
+            })
+          ) {
+            wipeRafId = requestAnimationFrame(wipeTick);
+          }
+        }
+
+        function startWipeLoop() {
+          if (wipeSegments.length === 0) {
+            stopWipeLoop();
+            return;
+          }
+          applyWipe(currentWipeTime(), true);
+          if (wipeClock.playing && wipeRafId === null) {
+            wipeRafId = requestAnimationFrame(wipeTick);
+          }
+        }
+
+        function collectWipeSegments() {
+          wipeSegments = [];
+          const lines = [line1El, line2El];
+          for (let i = 0; i < lines.length; i++) {
+            const nodes = lines[i].querySelectorAll(
+              ".lyric-content .segment[data-start]",
+            );
+            for (let j = 0; j < nodes.length; j++) {
+              const node = nodes[j];
+              const fill = node.querySelector(".seg-fill");
+              if (!fill) continue;
+              const start = parseFloat(node.getAttribute("data-start"));
+              const end = parseFloat(node.getAttribute("data-end"));
+              if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
+              wipeSegments.push({
+                fill: fill,
+                start: start,
+                end: end,
+                progress: -1,
+              });
+            }
+          }
+        }
+
+        function renderLine(lineEl, lineData, isActive, wipe) {
           const contentEl = lineEl.querySelector(".lyric-content");
           const romajiEl = lineEl.querySelector(".romaji");
 
@@ -347,24 +501,35 @@
               seg.role && seg.role !== "default"
                 ? ' data-role="' + escapeHtml(seg.role) + '"'
                 : "";
-
-            if (seg.ruby) {
-              const rubyEscaped = escapeHtml(seg.ruby);
-              html +=
-                '<span class="segment"' +
-                roleAttr +
-                "><ruby>" +
+            const inner = seg.ruby
+              ? "<ruby>" +
                 textEscaped +
                 "<rt>" +
-                rubyEscaped +
-                "</rt></ruby></span>";
-            } else {
+                escapeHtml(seg.ruby) +
+                "</rt></ruby>"
+              : textEscaped;
+
+            const start = Number(seg.start);
+            const end = Number(seg.end);
+            const hasTiming =
+              Number.isFinite(start) && Number.isFinite(end) && wipe;
+
+            if (hasTiming) {
               html +=
                 '<span class="segment"' +
                 roleAttr +
-                ">" +
-                textEscaped +
-                "</span>";
+                ' data-start="' +
+                start +
+                '" data-end="' +
+                end +
+                '"><span class="seg-base">' +
+                inner +
+                '</span><span class="seg-fill">' +
+                inner +
+                "</span></span>";
+            } else {
+              html +=
+                '<span class="segment"' + roleAttr + ">" + inner + "</span>";
             }
           }
 
@@ -380,12 +545,16 @@
             payload.type === "clear" ||
             (!payload.line1 && !payload.line2)
           ) {
+            stopWipeLoop();
+            wipeSegments = [];
             root.classList.add("hidden");
             root.classList.remove("fading-out");
-            renderLine(line1El, null, false);
-            renderLine(line2El, null, false);
+            renderLine(line1El, null, false, false);
+            renderLine(line2El, null, false, false);
             return;
           }
+
+          syncWipeClock(payload);
 
           root.classList.remove("hidden");
           if (payload.fadeOut) {
@@ -399,9 +568,18 @@
             root.classList.remove("interlude");
           }
 
+          const wipe = !payload.isLrc;
           const activeLine = payload.activeLine || 1;
-          renderLine(line1El, payload.line1, activeLine === 1);
-          renderLine(line2El, payload.line2, activeLine === 2);
+          renderLine(line1El, payload.line1, activeLine === 1, wipe);
+          renderLine(line2El, payload.line2, activeLine === 2, wipe);
+
+          stopWipeLoop();
+          if (wipe) {
+            collectWipeSegments();
+            startWipeLoop();
+          } else {
+            wipeSegments = [];
+          }
         }
 
         function connectSSE() {
@@ -425,6 +603,9 @@
               const data = JSON.parse(e.data);
               if (data.type === "lyrics") {
                 updateOverlay(data.payload);
+              } else if (data.type === "lyrics-time") {
+                syncWipeClock(data.payload);
+                startWipeLoop();
               } else if (data.type === "clear") {
                 updateOverlay(null);
               }
