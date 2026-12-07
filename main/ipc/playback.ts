@@ -158,4 +158,11 @@ export function registerPlaybackIpc(): void {
   );
 
   ipcMain.handle("karaoke:app-ready", () => appState.isRendererReady);
+
+  ipcMain.on("karaoke:queue-changed", () => {
+    const control = appState.controlView;
+    if (control && !control.webContents.isDestroyed()) {
+      control.webContents.send("karaoke:queue-changed");
+    }
+  });
 }

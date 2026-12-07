@@ -58,6 +58,12 @@ contextBridge.exposeInMainWorld("karaoke", {
   getQueue: () => ipcRenderer.invoke("karaoke:get-queue"),
   moveQueueSong: (from, to) =>
     ipcRenderer.invoke("karaoke:move-queue-song", { from, to }),
+  notifyQueueChanged: () => ipcRenderer.send("karaoke:queue-changed"),
+  onQueueChanged: (callback) => {
+    const listener = () => callback();
+    ipcRenderer.on("karaoke:queue-changed", listener);
+    return () => ipcRenderer.removeListener("karaoke:queue-changed", listener);
+  },
   getAlbumArt: (song) => ipcRenderer.invoke("album-art:get", song),
   isAppReady: () => ipcRenderer.invoke("karaoke:app-ready"),
   onAppState: (callback) => {

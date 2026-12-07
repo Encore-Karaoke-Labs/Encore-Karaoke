@@ -113,12 +113,18 @@ class EncoreController {
     };
 
     this._isSetlistSyncQueued = false;
+    this.queueRevision = 0;
     this.queueSetlistSync = () => {
       if (this._isSetlistSyncQueued) return;
       this._isSetlistSyncQueued = true;
       queueMicrotask(() => {
         this._isSetlistSyncQueued = false;
+        this.queueRevision += 1;
         this.syncSetlistOverlay();
+        if (this.state.isQueueOverlayVisible) {
+          this.ui?.renderQueue();
+        }
+        window.karaoke?.notifyQueueChanged?.();
         if (this.state.mode === "player") {
           this.infoBar?.showDefault();
         }
@@ -511,6 +517,13 @@ class EncoreController {
         const vocalState = this.services.Forte.getVocalChainState?.() || {};
         const recorder = this.recorder;
 
+        const isSession = Boolean(
+          this.state.isSessionActive && this.services.SessionsSvc,
+        );
+        const queueLength = isSession
+          ? this.services.SessionsSvc.state?.queue?.length || 0
+          : this.state.reservationQueue.length;
+
         return {
           mode: this.state.mode,
           status:
@@ -538,7 +551,8 @@ class EncoreController {
           multiplexPan: pb?.multiplexPan ?? 0,
           score: pb?.score?.finalScore ?? 0,
           isDuet: Boolean(this.state.isDuet),
-          queueLength: this.state.reservationQueue.length,
+          queueLength,
+          queueRevision: this.queueRevision,
           isMIDI: Boolean(this.state.currentSongIsMIDI),
           hasChorus: Boolean(pb?.hasChorus),
           chorusEnabled: Boolean(pb?.isChorusEnabled),
@@ -570,6 +584,7 @@ class EncoreController {
           success: true,
           isSession,
           total: queueList.length,
+          queueRevision: this.queueRevision,
           songs: queueList.map((item, index) => ({
             ...this.describeSong(item),
             order: index + 1,

@@ -422,6 +422,7 @@ async function init() {
   let queueSongs = [];
   let queueRequestId = 0;
   let lastQueueLength = -1;
+  let lastQueueRevision = -1;
   let queueIsSession = false;
   let queueMovePending = false;
   let queueEmptyTitle = "Waiting for Encore";
@@ -588,6 +589,10 @@ async function init() {
 
       queueSongs = Array.isArray(response?.songs) ? response.songs : [];
       queueIsSession = Boolean(response?.isSession);
+      lastQueueLength = queueSongs.length;
+      if (Number.isFinite(Number(response?.queueRevision))) {
+        lastQueueRevision = Number(response.queueRevision);
+      }
       queueEmptyTitle = "Queue is empty";
       queueEmptyCopy = "Songs you reserve will appear here.";
       renderQueue();
@@ -1039,9 +1044,16 @@ async function init() {
     }
 
     const queueLength = Number(info.queueLength) || 0;
+    const queueRevision = Number.isFinite(Number(info.queueRevision))
+      ? Number(info.queueRevision)
+      : null;
     setText(dom["queue-count"], formatCount(queueLength));
-    if (queueLength !== lastQueueLength) {
+    if (
+      queueLength !== lastQueueLength ||
+      (queueRevision !== null && queueRevision !== lastQueueRevision)
+    ) {
       lastQueueLength = queueLength;
+      if (queueRevision !== null) lastQueueRevision = queueRevision;
       void refreshQueue();
     }
 
@@ -1334,6 +1346,7 @@ async function init() {
       artworkPreloadToken++;
       queueSongs = [];
       lastQueueLength = -1;
+      lastQueueRevision = -1;
       queueIsSession = false;
       queueMovePending = false;
       queueEmptyTitle = "Waiting for Encore";
@@ -1407,6 +1420,13 @@ async function init() {
 
   if (window.karaoke?.onAppState) {
     window.karaoke.onAppState((ready) => setAppReady(Boolean(ready)));
+  }
+
+  if (window.karaoke?.onQueueChanged) {
+    window.karaoke.onQueueChanged(() => {
+      if (!appReady) return;
+      void refreshQueue();
+    });
   }
 
   async function checkAppReady() {
