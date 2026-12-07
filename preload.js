@@ -107,6 +107,7 @@ contextBridge.exposeInMainWorld("romanization", {
 
 contextBridge.exposeInMainWorld("lyricsOverlay", {
   sendUpdate: (payload) => ipcRenderer.send("overlay-lyrics-update", payload),
+  sendTime: (payload) => ipcRenderer.send("overlay-lyrics-time", payload),
   sendClear: () => ipcRenderer.send("overlay-lyrics-clear"),
 });
 
