@@ -17,6 +17,7 @@ const EMPTY_SETLIST = {
  */
 export class OverlayHub {
   private latestOverlayState: OverlayMessage | null = null;
+  private latestOverlayTime: OverlayMessage | null = null;
   private readonly sseOverlayClients = new Set<Response>();
   private latestSetlistState: OverlayMessage | null = null;
   private readonly sseSetlistClients = new Set<Response>();
@@ -63,6 +64,10 @@ export class OverlayHub {
         res.write(`data: ${JSON.stringify(this.latestOverlayState)}\n\n`);
       } else {
         res.write(`data: ${JSON.stringify({ type: "clear" })}\n\n`);
+      }
+
+      if (this.latestOverlayTime) {
+        res.write(`data: ${JSON.stringify(this.latestOverlayTime)}\n\n`);
       }
 
       request.on("close", () => {
@@ -116,12 +121,19 @@ export class OverlayHub {
       "overlay-lyrics-update",
       (_event: IpcMainEvent, payload: unknown) => {
         this.latestOverlayState = { type: "lyrics", payload };
+        this.syncOverlayTimeFromPayload(payload);
         this.broadcastOverlayLyrics(this.latestOverlayState);
       },
     );
 
+    ipcMain.on("overlay-lyrics-time", (_event: IpcMainEvent, payload: unknown) => {
+      this.latestOverlayTime = { type: "lyrics-time", payload };
+      this.broadcastOverlayLyrics(this.latestOverlayTime);
+    });
+
     ipcMain.on("overlay-lyrics-clear", () => {
       this.latestOverlayState = null;
+      this.latestOverlayTime = null;
       this.broadcastOverlayLyrics({ type: "clear" });
     });
 
@@ -140,6 +152,24 @@ export class OverlayHub {
       };
       this.broadcastOverlaySetlist(this.latestSetlistState);
     });
+  }
+
+  private syncOverlayTimeFromPayload(payload: unknown): void {
+    if (!payload || typeof payload !== "object") return;
+    const { time, playing, rate } = payload as {
+      time?: unknown;
+      playing?: unknown;
+      rate?: unknown;
+    };
+    if (typeof time !== "number") return;
+    this.latestOverlayTime = {
+      type: "lyrics-time",
+      payload: {
+        time,
+        playing: playing !== false,
+        rate: typeof rate === "number" ? rate : 1,
+      },
+    };
   }
 
   private broadcastOverlayLyrics(data: OverlayMessage): void {
