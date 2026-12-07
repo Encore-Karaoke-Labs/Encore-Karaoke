@@ -243,6 +243,8 @@ export default class LyricsEngine {
     this.remoteTimeRafId = null;
     this.lastLyricsTimeBroadcast = 0;
     this.lastSessionLyricsPayload = null;
+    this.lastOverlayTimeBroadcast = 0;
+    this.boundPlaybackUpdate = null;
 
     this.resizeLyricsCanvas = this.resizeLyricsCanvas.bind(this);
     window.addEventListener("resize", this.resizeLyricsCanvas);
@@ -286,6 +288,7 @@ export default class LyricsEngine {
     this.drawLoopActive = false;
     this.lastLyricsTimeBroadcast = 0;
     this.lastSessionLyricsPayload = null;
+    this.lastOverlayTimeBroadcast = 0;
 
     this.romajiCache = {};
     this.pendingRomajiFetches = new Set();
@@ -354,7 +357,14 @@ export default class LyricsEngine {
         this.boundTimeUpdate,
       );
 
+    if (this.boundPlaybackUpdate)
+      document.removeEventListener(
+        "Encore.Forte.Playback.Update",
+        this.boundPlaybackUpdate,
+      );
+
     this.boundTimeUpdate = null;
+    this.boundPlaybackUpdate = null;
   }
 
   resizeLyricsCanvas() {
@@ -524,10 +534,53 @@ export default class LyricsEngine {
     }
   }
 
+  /**
+   * Whether the active lyric source is line-by-line LRC, which never wipes.
+   */
+  isOverlayLineByLine() {
+    const isMidi = Boolean(this.midiLines && this.midiLines.length > 0);
+    return !isMidi && Boolean(this.parsedLrc && this.parsedLrc.length > 0);
+  }
+
+  /**
+   * Whether playback is currently advancing. Used by the overlay to decide
+   * whether it may extrapolate lyric progress between time syncs.
+   */
+  isPlaybackPlaying() {
+    if (this.remoteLyricsActive) {
+      if (!this.remoteClock) return false;
+      // Mirrors the remote clock freeze: extrapolate only while the singer's
+      // clock is still sending syncs.
+      return (
+        performance.now() - this.remoteClock.syncAt <= SESSION_SYNC_GRACE_MS
+      );
+    }
+
+    const status = this.ctx.services?.Forte?.getPlaybackState?.()?.status;
+    return status ? status === "playing" : true;
+  }
+
+  /**
+   * Playback rate relative to real time.
+   */
+  getPlaybackRate() {
+    let rate = 1;
+
+    if (this.remoteLyricsActive) {
+      rate = Number(this.remoteClock?.rate);
+    } else {
+      rate = Number(this.ctx.services?.Forte?.getPlaybackState?.()?.tempo);
+    }
+
+    if (!Number.isFinite(rate) || rate <= 0) return 1;
+    return Math.max(0.25, Math.min(4, rate));
+  }
+
   broadcastOverlayLyrics() {
     if (!this.renderableLines || this.renderableLines.length === 0) return;
 
     const isMidi = Boolean(this.midiLines && this.midiLines.length > 0);
+    const isLrc = this.isOverlayLineByLine();
     const isLine1Active = isMidi
       ? this.getMidiLinePhase() === 0
       : !this.isLrcLine2Active;
@@ -540,11 +593,22 @@ export default class LyricsEngine {
       const segments = [];
       for (const s of renderableLine.syllables) {
         if (s.isHidden) continue;
-        segments.push({
+        const segment = {
           text: s.casedText || s.text || "",
           ruby: s.furigana || null,
           role: isDuet ? s.duetRole || "default" : "default",
-        });
+        };
+
+        if (!isLrc) {
+          const start = Number(s.absoluteTime);
+          const end = Number(s.endTime);
+          if (Number.isFinite(start) && Number.isFinite(end)) {
+            segment.start = start;
+            segment.end = end;
+          }
+        }
+
+        segments.push(segment);
       }
 
       let romaji = "";
@@ -588,12 +652,40 @@ export default class LyricsEngine {
       isDuet: isDuet,
       isInterlude: Boolean(this.ctx.state.isInterludeActive),
       fadeOut: Boolean(this._finalFadeNotified),
+      isLrc,
+      time: this.currentMediaTime || 0,
+      playing: this.isPlaybackPlaying(),
+      rate: this.getPlaybackRate(),
     };
 
     if (window.lyricsOverlay?.sendUpdate) {
       window.lyricsOverlay.sendUpdate(payload);
     } else if (window.desktopIntegration?.ipc?.send) {
       window.desktopIntegration.ipc.send("overlay-lyrics-update", payload);
+    }
+  }
+
+  /**
+   * Sends a time sync.
+   */
+  broadcastOverlayTime(force = false) {
+    if (!this.renderableLines || this.renderableLines.length === 0) return;
+    if (this.isOverlayLineByLine()) return;
+
+    const now = performance.now();
+    if (!force && now - this.lastOverlayTimeBroadcast < 250) return;
+    this.lastOverlayTimeBroadcast = now;
+
+    const payload = {
+      time: this.currentMediaTime || 0,
+      playing: this.isPlaybackPlaying(),
+      rate: this.getPlaybackRate(),
+    };
+
+    if (window.lyricsOverlay?.sendTime) {
+      window.lyricsOverlay.sendTime(payload);
+    } else if (window.desktopIntegration?.ipc?.send) {
+      window.desktopIntegration.ipc.send("overlay-lyrics-time", payload);
     }
   }
 
@@ -2528,6 +2620,8 @@ export default class LyricsEngine {
       this.currentMediaTime = currentTime;
       this.lastMediaTimeUpdate = performance.now();
 
+      this.broadcastOverlayTime();
+
       if (this.isSessionSinger()) {
         const now = performance.now();
         if (now - this.lastLyricsTimeBroadcast >= 250) {
@@ -2734,10 +2828,17 @@ export default class LyricsEngine {
         }
       }
     };
+    this.boundPlaybackUpdate = () => {
+      this.broadcastOverlayTime(true);
+    };
     if (registerListener) {
       document.addEventListener(
         "Encore.Forte.Playback.TimeUpdate",
         this.boundTimeUpdate,
+      );
+      document.addEventListener(
+        "Encore.Forte.Playback.Update",
+        this.boundPlaybackUpdate,
       );
     }
   }
