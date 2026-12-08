@@ -165,7 +165,10 @@ document.addEventListener("DOMContentLoaded", () => {
     if (
       song.type === "mid" ||
       song.type === "kar" ||
-      (song.path && (song.path.endsWith(".mid") || song.path.endsWith(".kar")))
+      (song.path &&
+        (song.path.endsWith(".mid") ||
+          song.path.endsWith(".kar") ||
+          song.path.endsWith(".rmi")))
     )
       return { label: "MIDI", color: "#D12F9E" };
     return { label: "RS", color: "#B02FD1" };
