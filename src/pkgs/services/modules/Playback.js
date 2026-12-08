@@ -1345,7 +1345,8 @@ export class FortePlayback {
       !isMediaElement &&
       (lowerUrl.endsWith(".mid") ||
         lowerUrl.endsWith(".midi") ||
-        lowerUrl.endsWith(".kar"));
+        lowerUrl.endsWith(".kar") ||
+        lowerUrl.endsWith(".rmi"));
     this.state.playback.isMidi = isMidi;
 
     const isPlatinum = !isMediaElement && lowerUrl.endsWith(".xtsp.mid");
