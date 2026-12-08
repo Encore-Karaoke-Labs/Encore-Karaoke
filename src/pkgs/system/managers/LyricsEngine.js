@@ -1,13 +1,13 @@
 import Romanizer from "../../../modules/Romanizer.js";
 
 const INTERLUDE_TIPS = [
-  "”Maybe there's only a dark road up ahead. But you still have to believe and keep going. Believe that the stars will light your path, even a little bit.” - Kaori Miyazono, Your Lie in April",
-  "”Music speaks louder than words.” - Kousei Arima, Your Lie in April",
-  "”Rock resonates as the music of the perpetual underdog. Is it really rock if it's sung by life's winners?” - Hitori Gotoh, Bocchi The Rock!",
-  "”Wonderhoy!” - Emu Otori of WonderlandsxShowtime, Project SEKAI",
-  "”You don't become an idol simply because of looks. You have to have heart as well. Having the desire to work hard for your fans—that is the most important thing an idol can have.” Shizuku Hinomori of MORE MORE JUMP!, Project SEKAI",
-  "”Tomorrow will always be a better day.” - Haruka Kiritani of MORE MORE JUMP!, Project SEKAI",
-  "”Remember, an idol is someone who gives hope to their fans.” - Airi Momoi of MORE MORE JUMP!, Project SEKAI",
+  "”Maybe there's only a dark road up ahead. But you still have to believe and keep going. Believe that the stars will light your path, even a little bit.” - Kaori Miyazono, Your Lie in April (2014)",
+  "”Music speaks louder than words.” - Kousei Arima, Your Lie in April (2014)",
+  "”Rock resonates as the music of the perpetual underdog. Is it really rock if it's sung by life's winners?” - Hitori Gotoh, Bocchi The Rock! (2022)",
+  "”Wonderhoy!” - Emu Otori of WonderlandsxShowtime, Project SEKAI (2020)",
+  "”You don't become an idol simply because of looks. You have to have heart as well. Having the desire to work hard for your fans—that is the most important thing an idol can have.” Shizuku Hinomori of MORE MORE JUMP!, Project SEKAI (2020)",
+  "”Tomorrow will always be a better day.” - Haruka Kiritani of MORE MORE JUMP!, Project SEKAI (2020)",
+  "”Remember, an idol is someone who gives hope to their fans.” - Airi Momoi of MORE MORE JUMP!, Project SEKAI (2020)",
   "TIP: You can use your phone to queue songs by scanning the QR code!",
   "TIP: You can search for songs by title, artist, or song number by pressing Y. You can search by acronym too!",
   "TIP: Press F2 to enter the Setup in the Main Menu.",
