@@ -214,6 +214,7 @@ export function registerLibraryManagerIpc(): void {
           ".m4a",
           ".mid",
           ".kar",
+          ".rmi",
           ".mp4",
           ".mkv",
           ".webm",
