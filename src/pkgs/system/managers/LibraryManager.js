@@ -80,7 +80,10 @@ export default class LibraryManager {
     if (
       song.type === "mid" ||
       song.type === "kar" ||
-      (song.path && (song.path.endsWith(".mid") || song.path.endsWith(".kar")))
+      (song.path &&
+        (song.path.endsWith(".mid") ||
+          song.path.endsWith(".kar") ||
+          song.path.endsWith(".rmi")))
     ) {
       return { label: "MIDI", color: colors.MIDI };
     }
