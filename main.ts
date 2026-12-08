@@ -7,19 +7,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import Config from "./config-manager";
-import { appState } from "./main/state";
-import { isLowLatency, kioskMode, platformHints } from "./main/runtime";
-import { logger } from "./main/logger";
-import { registerProtocolsIfEnabled } from "./main/protocols";
+import { registerCashierIpc } from "./main/cashier";
+import { registerClerkIpc } from "./main/clerk-auth";
 import { deepLinks } from "./main/deep-links";
 import { discordRpc } from "./main/discord-rpc";
-import { obsService } from "./main/obs";
-import { twitchService } from "./main/twitch";
-import { OverlayHub } from "./main/overlays";
-import { WebServer } from "./main/web-server";
-import { startUpdateServerDiscovery } from "./main/update-servers";
-import { createMainWindow, registerWindowIpc } from "./main/windows";
-import { initZoom } from "./main/zoom";
+import {
+  killAllProcesses,
+  registerEmbeddedTerminalIpc,
+} from "./main/embedded-terminal";
 import { registerAppIpc } from "./main/ipc/app";
 import { registerPlaybackIpc } from "./main/ipc/playback";
 import { registerRecordingsIpc } from "./main/ipc/recordings";
@@ -28,14 +23,19 @@ import {
   stopStreamingProcess,
 } from "./main/ipc/streaming";
 import { registerSyncIpc } from "./main/ipc/sync";
-import { registerSongbookIpc } from "./main/songbook";
 import { registerLibraryManagerIpc } from "./main/library-manager";
-import { registerCashierIpc } from "./main/cashier";
-import { registerClerkIpc } from "./main/clerk-auth";
-import {
-  killAllProcesses,
-  registerEmbeddedTerminalIpc,
-} from "./main/embedded-terminal";
+import { logger } from "./main/logger";
+import { obsService } from "./main/obs";
+import { OverlayHub } from "./main/overlays";
+import { registerProtocolsIfEnabled } from "./main/protocols";
+import { isLowLatency, kioskMode, platformHints } from "./main/runtime";
+import { registerSongbookIpc } from "./main/songbook";
+import { appState } from "./main/state";
+import { twitchService } from "./main/twitch";
+import { startUpdateServerDiscovery } from "./main/update-servers";
+import { WebServer } from "./main/web-server";
+import { createMainWindow, registerWindowIpc } from "./main/windows";
+import { initZoom } from "./main/zoom";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -148,6 +148,8 @@ void app.whenReady().then(async () => {
 
   if (platformHints.has("no-discord")) {
     logger.info("DISCORD", "Rich Presence disabled by platform hints.");
+  } else if (Config.getItem("discordRpcEnabled") === false) {
+    logger.info("DISCORD", "Rich Presence disabled in settings.");
   } else {
     discordRpc.initialize();
   }
