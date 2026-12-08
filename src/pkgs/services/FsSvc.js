@@ -417,6 +417,7 @@ const pkg = {
         ...videoExtensions,
         "mid",
         "kar",
+        "rmi",
         "lrc",
         "json",
         "cdg",
@@ -597,7 +598,7 @@ const pkg = {
           return true;
         }
 
-        if (ext === "mid" || ext === "kar") {
+        if (ext === "mid" || ext === "kar" || ext === "rmi") {
           const lastDot = file.name.lastIndexOf(".");
           const basename =
             lastDot > -1 ? file.name.substring(0, lastDot) : file.name;
@@ -623,7 +624,8 @@ const pkg = {
                 findSibling(`${cleanBasename}.multiplexed.${aExt}`),
             ) ||
             Boolean(findSibling(`${cleanBasename}.mid`)) ||
-            Boolean(findSibling(`${cleanBasename}.kar`));
+            Boolean(findSibling(`${cleanBasename}.kar`)) ||
+            Boolean(findSibling(`${cleanBasename}.rmi`));
 
           return !hasAudioSibling;
         }
@@ -718,10 +720,13 @@ const pkg = {
             const midiGuideName =
               findSibling(`${basename}.guide.mid`) ||
               findSibling(`${basename}.guide.kar`) ||
+              findSibling(`${basename}.guide.rmi`) ||
               findSibling(`${basename}.melody.mid`) ||
               findSibling(`${basename}.melody.kar`) ||
+              findSibling(`${basename}.melody.rmi`) ||
               findSibling(`${basename}.mid`) ||
-              findSibling(`${basename}.kar`);
+              findSibling(`${basename}.kar`) ||
+              findSibling(`${basename}.rmi`);
 
             const lrcName = findSibling(`${basename}.lrc`);
             let cdgName = findSibling(`${basename}.cdg`);
@@ -798,11 +803,21 @@ const pkg = {
                   }
                 }
               }
-            } else if (extension === "mid" || extension === "kar") {
+            } else if (
+              extension === "mid" ||
+              extension === "kar" ||
+              extension === "rmi"
+            ) {
               if (state.buildAbortController?.signal.aborted) {
                 throw new Error("Build cancelled");
               }
-              songData = { type: extension, lrcPath: null, cdgPath: null };
+              // RMIDI is a RIFF container around a Standard MIDI File; treat it
+              // as a regular MIDI song so the rest of the app follows the same path.
+              songData = {
+                type: extension === "rmi" ? "mid" : extension,
+                lrcPath: null,
+                cdgPath: null,
+              };
               let parsedFromMidi = false;
 
               if (filename.toLowerCase().endsWith(".xtsp.mid")) {
