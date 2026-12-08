@@ -560,7 +560,8 @@ export default class PlaybackManager {
       song.type === "mid" ||
       song.type === "kar" ||
       song.path.toLowerCase().endsWith(".mid") ||
-      song.path.toLowerCase().endsWith(".kar");
+      song.path.toLowerCase().endsWith(".kar") ||
+      song.path.toLowerCase().endsWith(".rmi");
     const hasLyrics = Boolean(song.lrcPath || isMidi || song.midiGuidePath);
 
     if (!hasLyrics && !state.currentSongIsYouTube && !song.cdgPath) {
