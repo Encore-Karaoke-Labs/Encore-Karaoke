@@ -73,7 +73,8 @@ function getFormatLabel(song) {
     song?.type === "kar" ||
     (song?.path &&
       (String(song.path).endsWith(".mid") ||
-        String(song.path).endsWith(".kar")))
+        String(song.path).endsWith(".kar") ||
+        String(song.path).endsWith(".rmi")))
   ) {
     return "MIDI";
   }
