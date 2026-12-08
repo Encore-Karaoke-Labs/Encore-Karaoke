@@ -360,6 +360,9 @@ export default class SetupManager {
       { id: "musicbox", label: "Music Box", icon: "musical-notes" },
       ...(isEmbedded
         ? []
+        : [{ id: "discord", label: "Discord Settings", icon: "logo-discord" }]),
+      ...(isEmbedded
+        ? []
         : [{ id: "retail", label: "Retail Settings", icon: "card" }]),
       { id: "security", label: "User Security", icon: "lock-closed" },
       {
@@ -1554,6 +1557,57 @@ export default class SetupManager {
           },
         ],
       },
+      ...(isEmbedded
+        ? {}
+        : {
+            discord: {
+              title: "Discord Settings",
+              groups: [
+                {
+                  title: "Rich Presence",
+                  items: [
+                    {
+                      id: "discord_rpc_enabled",
+                      label: "Discord Rich Presence",
+                      type: "select",
+                      options: [
+                        { value: false, label: "Disabled" },
+                        { value: true, label: "Enabled" },
+                      ],
+                      get: () => this.ctx.config.discordRpcEnabled !== false,
+                      set: (v) => {
+                        this.ctx.config.discordRpcEnabled = v;
+                        window.desktopIntegration.ipc.send(
+                          "discord-rpc-set-enabled",
+                          v,
+                        );
+                        this.renderView();
+                      },
+                    },
+                    {
+                      id: "discord_rpc_show_playback_info",
+                      label: "Show Playback Information",
+                      type: "select",
+                      options: [
+                        { value: false, label: "Hidden" },
+                        { value: true, label: "Visible" },
+                      ],
+                      get: () =>
+                        this.ctx.config.discordRpcShowPlaybackInfo !== false,
+                      set: (v) => {
+                        this.ctx.config.discordRpcShowPlaybackInfo = v;
+                        window.desktopIntegration.ipc.send(
+                          "discord-rpc-set-show-playback-info",
+                          v,
+                        );
+                        this.renderView();
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          }),
       firmware: {
         title: "About & Update",
         groups: [
