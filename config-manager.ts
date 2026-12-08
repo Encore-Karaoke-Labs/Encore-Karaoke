@@ -61,6 +61,8 @@ export interface RetailConfig {
 export interface AppConfig {
   setupComplete: boolean;
   idleGreeting: string;
+  discordRpcEnabled: boolean;
+  discordRpcShowPlaybackInfo: boolean;
   audioConfig: AudioConfig;
   videoConfig: VideoConfig;
   retailConfig: RetailConfig;
@@ -70,6 +72,8 @@ export interface AppConfig {
 const DEFAULT_CONFIG: AppConfig = {
   setupComplete: false,
   idleGreeting: "",
+  discordRpcEnabled: true,
+  discordRpcShowPlaybackInfo: true,
   audioConfig: {
     mix: {
       instrumental: { volume: 1, outputDevice: "default" },
