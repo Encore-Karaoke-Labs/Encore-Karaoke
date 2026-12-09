@@ -219,6 +219,14 @@ export default class InputManager {
       return;
     }
 
+    if (
+      state.isRecordingsOpen &&
+      dom.recSearchInput &&
+      document.activeElement === dom.recSearchInput.elm
+    ) {
+      return;
+    }
+
     const isSearchInputFocused =
       dom.searchInput && document.activeElement === dom.searchInput.elm;
 
@@ -363,7 +371,9 @@ export default class InputManager {
 
     if (state.isRecordingsOpen) {
       e.preventDefault();
-      if (e.key === "Escape" || e.key === "Backspace") {
+      if (e.key === "/") {
+        dom.recSearchInput?.elm.focus();
+      } else if (e.key === "Escape" || e.key === "Backspace") {
         recordings.toggleRecordingsList(false);
       } else if (
         e.key === "ArrowUp" ||
@@ -379,6 +389,16 @@ export default class InputManager {
           columns === 1 &&
           (e.key === "ArrowLeft" || e.key === "ArrowRight")
         ) {
+          return;
+        }
+
+        if (
+          e.key === "ArrowUp" &&
+          state.highlightedRecordingIndex < columns &&
+          dom.recSearchInput
+        ) {
+          dom.recSearchInput.elm.focus();
+          if (state.mode !== "player") this.playNavSfx("nav");
           return;
         }
 
