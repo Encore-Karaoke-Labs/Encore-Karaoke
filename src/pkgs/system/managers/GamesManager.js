@@ -1,4 +1,8 @@
 import Html from "../../../libs/html.js";
+import {
+  createScopedGameContext,
+  normalizeGamePermissions,
+} from "./GamePermissions.js";
 
 export default class GamesManager {
   /**
@@ -7,6 +11,7 @@ export default class GamesManager {
   constructor(context) {
     this.ctx = context;
     this.loadedGames = new Map();
+    this.gamePermissions = new Map();
     this.container = null;
     this.isVisible = false;
     this.activeGameId = null;
@@ -58,15 +63,40 @@ export default class GamesManager {
       "/games/Dares.js",
       "/games/Roulette.js",
     ];
+    const manager = this;
+    const gameHost = {
+      showOverlay: (gameId) => manager.showOverlay(gameId),
+      hideOverlay: () => manager.hideOverlay(),
+      get container() {
+        return manager.container;
+      },
+    };
     console.log("[GAMES] Loading games");
 
     for (const gamePath of gamesToLoad) {
       try {
         const GameModule = await import(gamePath);
-        const gameInstance = new GameModule.default(this.ctx, this);
+        const GameDefinition = GameModule.default;
+        const gameId =
+          GameDefinition.id ||
+          String(gamePath).split("/").pop().replace(/\.js$/i, "").toLowerCase();
+        const permissions = normalizeGamePermissions(
+          gameId,
+          GameDefinition.permissions,
+        );
+        const gameContext = createScopedGameContext(this.ctx, {
+          gameId,
+          permissions,
+          configKeys: GameDefinition.configKeys,
+        });
+
+        const gameInstance = new GameDefinition(gameContext, gameHost);
         await gameInstance.init();
         this.loadedGames.set(gameInstance.id, gameInstance);
-        console.log(`[GAMES API] Successfully loaded: ${gameInstance.name}`);
+        this.gamePermissions.set(gameInstance.id, [...permissions]);
+        console.log(
+          `[GAMES API] Successfully loaded: ${gameInstance.name} (${permissions.size} permissions)`,
+        );
       } catch (e) {
         console.error(`[GAMES API] Failed to load game at ${gamePath}:`, e);
       }
@@ -80,6 +110,7 @@ export default class GamesManager {
         id,
         name: instance.name || id,
         version: instance.version || "1.0.0",
+        permissions: this.gamePermissions.get(id) || [],
         instance,
       });
     }
@@ -122,6 +153,7 @@ export default class GamesManager {
       if (typeof game.destroy === "function") game.destroy();
     }
     this.loadedGames.clear();
+    this.gamePermissions.clear();
     if (this.container) this.container.cleanup();
   }
 }
