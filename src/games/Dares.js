@@ -11,6 +11,18 @@ const DEFAULT_DARES = [
 const V_WIDTH = 1920;
 const V_HEIGHT = 1080;
 
+const HOST_ONLY_ACTIONS = new Set([
+  "open_room",
+  "start_sequence",
+  "show_result",
+  "back_to_menu",
+  "dismiss",
+  "sync_dares",
+  "sync_auto_mode",
+]);
+
+const GUEST_ACTIONS = new Set(["cursor", "add_dare"]);
+
 // Fisher-Yates Shuffle
 function shuffleArray(array) {
   const arr = [...array];
@@ -28,6 +40,20 @@ function easeOutCubic(t, b, c, d) {
 }
 
 export default class DaresGame {
+  static id = "dares";
+
+  static permissions = [
+    "session.read",
+    "session.pluginData",
+    "session.ui",
+    "audio.sfx",
+    "identity.read",
+    "config.read",
+    "config.write",
+  ];
+
+  static configKeys = ["games.dares.list"];
+
   constructor(context, manager) {
     this.ctx = context;
     this.manager = manager;
@@ -74,7 +100,7 @@ export default class DaresGame {
       "Encore.Sessions.PluginData",
       this.handlePluginData,
     );
-    const savedDares = await window.config.getItem("games.dares.list");
+    const savedDares = await this.ctx.config.getItem("games.dares.list");
     this.daresList =
       savedDares && savedDares.length > 0 ? savedDares : [...DEFAULT_DARES];
   }
@@ -133,7 +159,7 @@ export default class DaresGame {
 
   saveDares() {
     if (this.daresList.length === 0) this.daresList = [...DEFAULT_DARES];
-    window.config.setItem("games.dares.list", this.daresList);
+    this.ctx.config.setItem("games.dares.list", this.daresList);
   }
 
   onHostTrigger() {
@@ -155,8 +181,10 @@ export default class DaresGame {
   }
 
   handlePluginData(e) {
-    const { pluginId, payload } = e.detail;
-    if (pluginId !== this.id) return;
+    const { pluginId, payload } = e.detail || {};
+    if (pluginId !== this.id || !payload) return;
+
+    if (!this.isPluginSenderAllowed(payload)) return;
 
     switch (payload.action) {
       case "open_room":
@@ -210,6 +238,31 @@ export default class DaresGame {
         this.closeCanvasRoom();
         break;
     }
+  }
+
+  /**
+   * Rejects plugin payloads from untrusted senders.
+   * @param {Object} payload - Plugin payload from the Sessions service.
+   * @returns {boolean}
+   */
+  isPluginSenderAllowed(payload) {
+    const SessionsSvc = this.ctx.services.SessionsSvc;
+    const senderId = payload.senderId;
+    if (!senderId) return false;
+
+    const fromHost = SessionsSvc.isHost
+      ? senderId === SessionsSvc.peer?.id
+      : senderId === SessionsSvc.roomId;
+
+    if (HOST_ONLY_ACTIONS.has(payload.action)) return fromHost;
+
+    if (GUEST_ACTIONS.has(payload.action)) {
+      return SessionsSvc.state.participants.some(
+        (entry) => entry.id === senderId,
+      );
+    }
+
+    return false;
   }
 
   openCanvasRoom(initialDares) {
