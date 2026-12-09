@@ -3,7 +3,27 @@ import { findSongByCode } from "../../libs/songLookup.js";
 const V_WIDTH = 1920;
 const V_HEIGHT = 1080;
 
+const HOST_ONLY_ACTIONS = new Set([
+  "open_room",
+  "start_sequence",
+  "show_result",
+  "back_to_menu",
+  "dismiss",
+]);
+
 export default class RouletteGame {
+  static id = "roulette";
+
+  static permissions = [
+    "session.read",
+    "session.pluginData",
+    "session.ui",
+    "playback.request",
+    "library.read",
+    "audio.sfx",
+    "identity.read",
+  ];
+
   constructor(context, manager) {
     this.ctx = context;
     this.manager = manager;
@@ -76,8 +96,10 @@ export default class RouletteGame {
   }
 
   handlePluginData(e) {
-    const { pluginId, payload } = e.detail;
-    if (pluginId !== this.id) return;
+    const { pluginId, payload } = e.detail || {};
+    if (pluginId !== this.id || !payload) return;
+
+    if (!this.isPluginSenderAllowed(payload)) return;
 
     switch (payload.action) {
       case "open_room":
@@ -111,6 +133,37 @@ export default class RouletteGame {
         this.closeCanvasRoom();
         break;
     }
+  }
+
+  /**
+   * Rejects plugin payloads from untrusted senders.
+   * @param {Object} payload - Plugin payload from the Sessions service.
+   * @returns {boolean}
+   */
+  isPluginSenderAllowed(payload) {
+    const SessionsSvc = this.ctx.services.SessionsSvc;
+    const senderId = payload.senderId;
+    if (!senderId) return false;
+
+    const fromHost = SessionsSvc.isHost
+      ? senderId === SessionsSvc.peer?.id
+      : senderId === SessionsSvc.roomId;
+
+    if (HOST_ONLY_ACTIONS.has(payload.action) && !fromHost) {
+      console.warn(
+        `[GAMES] Ignored "${payload.action}" from non-host participant ${senderId}.`,
+      );
+      return false;
+    }
+
+    if (payload.action === "cursor") {
+      const participant = SessionsSvc.state.participants.find(
+        (entry) => entry.id === senderId,
+      );
+      if (!participant) return false;
+    }
+
+    return true;
   }
 
   openCanvasRoom() {
@@ -417,7 +470,10 @@ export default class RouletteGame {
       (!this.rollTargetSong.path || !this.rollTargetSong.artist) &&
       this.ctx.state.songMap
     ) {
-      const match = findSongByCode(this.ctx.state.songMap, this.rollTargetSong.code);
+      const match = findSongByCode(
+        this.ctx.state.songMap,
+        this.rollTargetSong.code,
+      );
       if (match) {
         this.rollTargetSong = { ...match, ...this.rollTargetSong };
       }
