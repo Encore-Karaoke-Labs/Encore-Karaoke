@@ -1091,7 +1091,7 @@ export default class UIManager {
       .appendTo(recHeaderText);
     new Html("p")
       .text(
-        "Navigate: Arrows | Play: Enter | Delete: Del | View: G | Close: ESC",
+        "Navigate: Arrows | Play: Enter | Search: / | Delete: Del | View: G | Close: ESC",
       )
       .styleJs({
         margin: "0.25rem 0 0 0",
@@ -1101,6 +1101,35 @@ export default class UIManager {
         opacity: "0.6",
       })
       .appendTo(recHeaderText);
+    const recToolbar = new Html("div")
+      .classOn("rec-toolbar")
+      .appendTo(recContent);
+
+    const searchWrap = new Html("div")
+      .classOn("rec-search")
+      .appendTo(recToolbar);
+    new Html("ion-icon")
+      .classOn("rec-search-icon")
+      .attr({ name: "search" })
+      .appendTo(searchWrap);
+    dom.recSearchInput = new Html("input")
+      .classOn("rec-search-input")
+      .attr({
+        type: "search",
+        placeholder: "Search recordings...",
+        "aria-label": "Search recordings",
+      })
+      .appendTo(searchWrap);
+    dom.recSearchClear = new IconButton({
+      as: "div",
+      icon: "close",
+      className: ["rec-search-clear", "hidden"],
+      title: "Clear search",
+      ariaLabel: "Clear search",
+      stopPropagation: true,
+      onClick: () => this.ctx.root.recordings.clearSearch(),
+    }).appendTo(searchWrap);
+
     dom.recViewToggle = new Html("div")
       .classOn("rec-view-toggle")
       .attr({
@@ -1113,7 +1142,7 @@ export default class UIManager {
         e.stopPropagation();
         this.ctx.root.recordings.toggleViewMode();
       })
-      .appendTo(recHeader);
+      .appendTo(recToolbar);
     new Html("span")
       .classOn("rec-view-toggle-knob")
       .appendTo(dom.recViewToggle);
