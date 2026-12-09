@@ -27,7 +27,7 @@ const pkg = {
   data: {
     // Increment this ONLY when network structures, event behaviors,
     // or state payloads change in a way that breaks compatibility.
-    PROTOCOL_VERSION: 5,
+    PROTOCOL_VERSION: 6,
     SESSION_ID_LENGTH: 16,
     CHECKSUM_LENGTH: 4,
     LYRICS_CHUNK_SIZE: 48000,
@@ -801,12 +801,13 @@ const pkg = {
             }
           }
         } else if (data.type === "plugin_data") {
+          const message = { ...data, senderId: conn.peer };
           document.dispatchEvent(
-            new CustomEvent("Encore.Sessions.PluginData", { detail: data }),
+            new CustomEvent("Encore.Sessions.PluginData", { detail: message }),
           );
           if (this.isHost) {
             for (let c of this.connections.values()) {
-              if (c.open && c.peer !== conn.peer) c.send(data);
+              if (c.open && c.peer !== conn.peer) c.send(message);
             }
           }
         } else if (data.type === "lyrics_data" || data.type === "lyrics_time") {
@@ -1508,7 +1509,12 @@ const pkg = {
     },
 
     broadcastPluginData: function (pluginId, payload) {
-      const data = { type: "plugin_data", pluginId, payload };
+      const data = {
+        type: "plugin_data",
+        pluginId,
+        payload,
+        senderId: this.peer?.id || null,
+      };
 
       document.dispatchEvent(
         new CustomEvent("Encore.Sessions.PluginData", { detail: data }),
