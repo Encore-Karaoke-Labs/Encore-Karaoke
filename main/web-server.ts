@@ -204,21 +204,45 @@ export class WebServer {
             modified: number;
           }> = [];
 
-          for (const file of files) {
-            if (file.startsWith("._")) continue;
-            const filePath = path.join(dir, file);
-            try {
-              const fileStats = await fs.promises.stat(filePath);
-              respData.push({
-                name: file,
-                type: fileStats.isFile() ? "file" : "folder",
-                created: new Date(fileStats.ctime).getTime(),
-                modified: new Date(fileStats.mtime).getTime(),
-              });
-            } catch {
-              /* Ignore inaccessible files. */
+          const CONCURRENT_STATS = 32;
+          const slots = new Array<{
+            name: string;
+            type: "file" | "folder";
+            created: number;
+            modified: number;
+          } | null>(files.length);
+          let nextIndex = 0;
+
+          const statWorker = async (): Promise<void> => {
+            while (nextIndex < files.length) {
+              const index = nextIndex++;
+              const file = files[index];
+              if (file.startsWith("._")) continue;
+              try {
+                const fileStats = await fs.promises.stat(path.join(dir, file));
+                slots[index] = {
+                  name: file,
+                  type: fileStats.isFile() ? "file" : "folder",
+                  created: new Date(fileStats.ctime).getTime(),
+                  modified: new Date(fileStats.mtime).getTime(),
+                };
+              } catch {
+                /* Ignore inaccessible files. */
+              }
             }
+          };
+
+          await Promise.all(
+            Array.from(
+              { length: Math.min(CONCURRENT_STATS, files.length) },
+              () => statWorker(),
+            ),
+          );
+
+          for (const entry of slots) {
+            if (entry) respData.push(entry);
           }
+
           res.json(respData);
         });
       });
