@@ -166,6 +166,10 @@ export function registerAppIpc(): void {
       "Backspace",
       "Enter",
       "Escape",
+      "-",
+      "=",
+      "ArrowUp",
+      "ArrowDown",
     ]);
     if (typeof keyChar !== "string" || !allowedKeys.has(keyChar)) return;
     if (!appState.isRendererReady) return;
