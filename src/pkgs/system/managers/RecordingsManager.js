@@ -1,3 +1,4 @@
+import Fuse from "fuse.js";
 import IconButton from "../../../components/IconButton.js";
 import Html from "../../../libs/html.js";
 import NetworkingUtility from "../../../libs/networkingUtility.js";
@@ -28,9 +29,15 @@ export default class RecordingsManager {
     this.gridGap = 16;
     this.gridPadding = 24;
 
-    this.renderedItems = new Map();
+    this.allRecordings = [];
+    this.searchQuery = "";
+    this.fuse = null;
+
+    this.itemElements = new Map();
+    this.indexByRec = new Map();
     this.thumbnailRequests = new Map();
     this.listContent = null;
+    this.listMessage = null;
     this.scrollRaf = null;
     this.resizeTimeout = null;
 
@@ -49,6 +56,25 @@ export default class RecordingsManager {
       this.boundHandleScroll,
     );
     window.addEventListener("resize", this.boundHandleResize);
+
+    const searchInput = this.ctx.dom.recSearchInput;
+    if (searchInput) {
+      searchInput.on("input", () => this.applySearch(searchInput.getValue()));
+      searchInput.on("keydown", (e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          if (this.searchQuery) this.clearSearch();
+          else searchInput.elm.blur();
+        } else if (e.key === "ArrowDown") {
+          e.preventDefault();
+          e.stopPropagation();
+          this.focusFirstRecording();
+        } else if (e.key === "Enter") {
+          e.preventDefault();
+        }
+      });
+    }
 
     this.updateViewToggle();
 
@@ -108,77 +134,223 @@ export default class RecordingsManager {
       dom.recordingsScreen.classOn("hidden");
       this.closeRecordingPlayer();
       this.cancelDeletePrompt();
+      this.resetSearch();
     }
   }
 
   async refreshRecordingsList() {
-    const state = this.ctx.state;
-    const dom = this.ctx.dom;
-
-    dom.recordingsList.clear();
-    this.renderedItems.clear();
+    this.destroyRecordingItems();
+    this.clearListMessage();
     this.listContent = null;
-    state.recordingsData = [];
+    this.ctx.dom.recordingsList.clear();
+    this.ctx.state.recordingsData = [];
 
     try {
-      const recordings =
-        await window.desktopIntegration.ipc.invoke("get-recordings");
-
-      if (!recordings || recordings.length === 0) {
-        new Html("div")
-          .styleJs({
-            opacity: "0.5",
-            fontStyle: "italic",
-            padding: "2rem",
-            textAlign: "center",
-            fontSize: "1.2rem",
-          })
-          .text("No recordings found. Go sing a song and capture the moment!")
-          .appendTo(dom.recordingsList);
-        return;
-      }
-
-      state.recordingsData = recordings;
-      this.renderRecordings();
+      this.allRecordings =
+        (await window.desktopIntegration.ipc.invoke("get-recordings")) || [];
+      this.buildSearchIndex();
+      this.applyFilter();
     } catch (e) {
-      new Html("div")
-        .styleJs({
-          opacity: "0.5",
-          fontStyle: "italic",
-          padding: "2rem",
-          textAlign: "center",
-          fontSize: "1.2rem",
-          color: "#ff5555",
-        })
-        .text("Failed to load recordings.")
-        .appendTo(dom.recordingsList);
+      this.allRecordings = [];
+      this.showListMessage("Failed to load recordings.", "#ff5555");
     }
   }
 
   /**
-   * Rebuilds the list and virtualization geometry from the current data.
+   * Returns a recording's title without the generated metadata suffix.
+   */
+  getDisplayTitle(rec) {
+    return rec.title.split("-").slice(0, -3).join("-") || rec.title;
+  }
+
+  /**
+   * Builds a fuzzy index over the recording titles, mirroring the library search.
+   */
+  buildSearchIndex() {
+    const getAcronym = (text) => {
+      if (!text) return "";
+      return text
+        .replace(/['’]/g, "")
+        .split(/[-_.,;:'"()\[\]{}&/|\s]+/)
+        .filter(Boolean)
+        .map((word) => word[0].toLowerCase())
+        .join("");
+    };
+
+    for (const rec of this.allRecordings) {
+      rec._searchTitle = this.getDisplayTitle(rec);
+      rec._searchAcronym = getAcronym(rec._searchTitle);
+    }
+
+    this.fuse = new Fuse(this.allRecordings, {
+      threshold: 0.4,
+      ignoreLocation: true,
+      useExtendedSearch: true,
+      keys: [
+        { name: "_searchTitle", weight: 3.0 },
+        { name: "_searchAcronym", weight: 1.5 },
+      ],
+    });
+  }
+
+  applySearch(value) {
+    this.searchQuery = value.trim();
+
+    const clearBtn = this.ctx.dom.recSearchClear;
+    if (clearBtn) {
+      clearBtn[this.searchQuery ? "classOff" : "classOn"]("hidden");
+    }
+
+    this.applyFilter(true);
+  }
+
+  /**
+   * Leaves the search field and moves keyboard navigation back to the grid.
+   */
+  focusFirstRecording() {
+    const state = this.ctx.state;
+    if (!state.recordingsData.length) return;
+
+    this.ctx.dom.recSearchInput.elm.blur();
+    state.highlightedRecordingIndex = 0;
+    this.updateRecordingsHighlight();
+
+    if (state.mode !== "player") this.ctx.root.input?.playNavSfx("nav");
+  }
+
+  clearSearch() {
+    this.ctx.dom.recSearchInput.val("");
+    this.searchQuery = "";
+    this.ctx.dom.recSearchClear?.classOn("hidden");
+    this.applyFilter(true);
+    this.ctx.dom.recSearchInput.elm.focus();
+  }
+
+  resetSearch() {
+    this.searchQuery = "";
+    if (this.ctx.dom.recSearchInput) this.ctx.dom.recSearchInput.val("");
+    this.ctx.dom.recSearchClear?.classOn("hidden");
+  }
+
+  /**
+   * Filters the loaded recordings by the active search query and re-renders.
+   * @param {boolean} resetHighlight - Whether to move the highlight back to the first result.
+   */
+  applyFilter(resetHighlight = false) {
+    this.ctx.state.recordingsData = this.searchQuery
+      ? this.searchRecordings(this.searchQuery)
+      : this.allRecordings.slice();
+
+    if (resetHighlight) {
+      this.ctx.state.highlightedRecordingIndex = 0;
+      this.ctx.dom.recordingsList.elm.scrollTop = 0;
+    }
+
+    this.renderRecordings();
+  }
+
+  /**
+   * Runs a tokenized fuzzy search over the recording titles.
+   * @param {string} rawQuery - The active search query.
+   */
+  searchRecordings(rawQuery) {
+    if (!this.fuse) return [];
+
+    const cleanQuery = rawQuery
+      .toLowerCase()
+      .replace(/[-_.,;:'"()\[\]{}&/|]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    if (!cleanQuery) return this.allRecordings.slice();
+
+    const tokens = cleanQuery.split(" ").filter(Boolean);
+    const fieldQuery = (token) => ({
+      $or: [{ _searchTitle: token }, { _searchAcronym: token }],
+    });
+
+    const fuseQuery =
+      tokens.length > 1
+        ? { $and: tokens.map(fieldQuery) }
+        : fieldQuery(cleanQuery);
+
+    return this.fuse.search(fuseQuery).map((result) => result.item);
+  }
+
+  clearListMessage() {
+    if (!this.listMessage) return;
+    this.listMessage.elm.remove();
+    this.listMessage = null;
+  }
+
+  showListMessage(text, color = null) {
+    this.clearListMessage();
+
+    const style = {
+      opacity: "0.5",
+      fontStyle: "italic",
+      padding: "2rem",
+      textAlign: "center",
+      fontSize: "1.2rem",
+    };
+    if (color) style.color = color;
+
+    this.listMessage = new Html("div")
+      .styleJs(style)
+      .text(text)
+      .appendTo(this.ctx.dom.recordingsList);
+  }
+
+  /**
+   * Removes every rendered recording card from the DOM.
+   */
+  destroyRecordingItems() {
+    for (const item of this.itemElements.values()) item.elm.remove();
+    this.itemElements.clear();
+    this.indexByRec.clear();
+  }
+
+  /**
+   * Applies the current data to the existing DOM.
    */
   renderRecordings() {
     const state = this.ctx.state;
     const dom = this.ctx.dom;
 
-    if (!state.recordingsData.length) return;
-
-    dom.recordingsList.clear();
-    this.renderedItems.clear();
-    this.listContent = null;
-
+    this.clearListMessage();
     this.computeLayout();
 
-    const totalHeight = this.getContentHeight();
-    this.listContent = new Html("div")
-      .styleJs({
-        height: `${totalHeight}px`,
-        position: "relative",
-        width: "100%",
-        flexShrink: "0",
-      })
-      .appendTo(dom.recordingsList);
+    this.indexByRec.clear();
+    state.recordingsData.forEach((rec, idx) => {
+      this.indexByRec.set(rec, idx);
+    });
+
+    if (!this.listContent) {
+      this.listContent = new Html("div")
+        .styleJs({
+          position: "relative",
+          width: "100%",
+          flexShrink: "0",
+        })
+        .appendTo(dom.recordingsList);
+    }
+
+    this.listContent.styleJs({
+      height: `${state.recordingsData.length ? this.getContentHeight() : 0}px`,
+    });
+
+    for (const [rec, item] of this.itemElements) {
+      item[this.indexByRec.has(rec) ? "classOff" : "classOn"]("hidden");
+    }
+
+    if (!state.recordingsData.length) {
+      this.showListMessage(
+        this.searchQuery
+          ? `No recordings match "${this.searchQuery}".`
+          : "No recordings found. Go sing a song and capture the moment!",
+      );
+      return;
+    }
 
     this.renderVisibleItems();
     this.updateRecordingsHighlight();
@@ -281,7 +453,12 @@ export default class RecordingsManager {
     const state = this.ctx.state;
     const container = this.ctx.dom.recordingsList.elm;
 
-    if (!state.recordingsData.length || !this.listContent) return;
+    if (!this.listContent) return;
+
+    if (!state.recordingsData.length) {
+      for (const item of this.itemElements.values()) item.classOn("hidden");
+      return;
+    }
 
     const scrollTop = container.scrollTop;
     const clientHeight = container.clientHeight || window.innerHeight;
@@ -305,26 +482,37 @@ export default class RecordingsManager {
       visibleIndices.add(i);
     }
 
-    for (const [idx, itemHtml] of this.renderedItems.entries()) {
+    for (const [rec, item] of this.itemElements) {
+      const idx = this.indexByRec.get(rec);
+      if (idx === undefined) continue;
+
       if (!visibleIndices.has(idx)) {
-        itemHtml.elm.remove();
-        this.renderedItems.delete(idx);
+        item.elm.remove();
+        this.itemElements.delete(rec);
       }
     }
 
     for (let i = startIndex; i <= endIndex; i++) {
-      if (!this.renderedItems.has(i)) {
-        const itemElement = this.createRecordingItemDOM(
-          i,
-          state.recordingsData[i],
-        );
-        this.renderedItems.set(i, itemElement);
+      const rec = state.recordingsData[i];
+      let item = this.itemElements.get(rec);
+
+      if (!item) {
+        item = this.createRecordingItemDOM(rec);
+        this.itemElements.set(rec, item);
       }
+
+      item.classOff("hidden");
+      this.positionItem(item, i);
+      item[i === state.highlightedRecordingIndex ? "classOn" : "classOff"](
+        "active",
+      );
     }
   }
 
-  createRecordingItemDOM(idx, rec) {
-    const state = this.ctx.state;
+  /**
+   * Places a card at the position its current index maps to.
+   */
+  positionItem(item, idx) {
     const isGrid = this.viewMode === "grid";
     const row = isGrid ? Math.floor(idx / this.columns) : idx;
     const column = isGrid ? idx % this.columns : 0;
@@ -335,31 +523,42 @@ export default class RecordingsManager {
           left: `${this.gridPadding + column * (this.cardWidth + this.gridGap)}px`,
           width: `${this.cardWidth}px`,
           height: `${this.cardHeight}px`,
+          right: "auto",
         }
       : {
           top: `${row * this.itemHeight}px`,
           left: "0",
           right: "0",
+          width: "auto",
           height: `${this.itemHeight}px`,
         };
+
+    if (isGrid) item.classOff("rec-item-list").classOn("rec-item-grid");
+    else item.classOff("rec-item-grid").classOn("rec-item-list");
+
+    item.styleJs({
+      ...position,
+      cursor: "var(--cursor-pointer)",
+      margin: "0",
+      boxSizing: "border-box",
+    });
+  }
+
+  createRecordingItemDOM(rec) {
+    const state = this.ctx.state;
+    const isGrid = this.viewMode === "grid";
 
     const item = new Html("div")
       .classOn("rec-item", isGrid ? "rec-item-grid" : "rec-item-list")
       .styleJs({
         position: "absolute",
-        ...position,
         cursor: "var(--cursor-pointer)",
         margin: "0",
         boxSizing: "border-box",
       })
       .appendTo(this.listContent);
 
-    if (idx === state.highlightedRecordingIndex) {
-      item.classOn("active");
-    }
-
-    const displayTitle =
-      rec.title.split("-").slice(0, -3).join("-") || rec.title;
+    const displayTitle = this.getDisplayTitle(rec);
 
     const thumb = new Html("div").classOn("rec-thumb").appendTo(item);
 
@@ -389,14 +588,14 @@ export default class RecordingsManager {
       ariaLabel: "Delete recording",
       stopPropagation: true,
       onClick: () => {
-        state.highlightedRecordingIndex = idx;
+        state.highlightedRecordingIndex = this.indexByRec.get(rec) ?? 0;
         this.updateRecordingsHighlight();
         this.openDeletePrompt(rec);
       },
     }).appendTo(item);
 
     item.on("click", () => {
-      state.highlightedRecordingIndex = idx;
+      state.highlightedRecordingIndex = this.indexByRec.get(rec) ?? 0;
       this.updateRecordingsHighlight();
       this.playRecording(rec);
     });
@@ -467,8 +666,8 @@ export default class RecordingsManager {
     const state = this.ctx.state;
     const container = this.ctx.dom.recordingsList.elm;
 
-    for (const [idx, item] of this.renderedItems.entries()) {
-      const isHi = idx === state.highlightedRecordingIndex;
+    for (const [rec, item] of this.itemElements.entries()) {
+      const isHi = this.indexByRec.get(rec) === state.highlightedRecordingIndex;
       item[isHi ? "classOn" : "classOff"]("active");
     }
 
@@ -510,13 +709,12 @@ export default class RecordingsManager {
     const state = this.ctx.state;
     const dom = this.ctx.dom;
 
+    dom.recSearchInput?.elm.blur();
     state.isPlayingRecording = true;
     this.ctx.root.musicBox?.stop();
     const videoUrl = await NetworkingUtility.getFileLink(rec.videoPath);
 
-    const displayTitle =
-      rec.title.split("-").slice(0, -3).join("-") || rec.title;
-    dom.recVideoTitle.text(displayTitle);
+    dom.recVideoTitle.text(this.getDisplayTitle(rec));
 
     dom.recVideoPlayer.elm.volume = state.volume;
     dom.recVideoPlayer.attr({ src: videoUrl.href });
@@ -544,8 +742,7 @@ export default class RecordingsManager {
    * @param {Object} rec - The recording object to queue for deletion.
    */
   openDeletePrompt(rec) {
-    const displayTitle =
-      rec.title.split("-").slice(0, -3).join("-") || rec.title;
+    const displayTitle = this.getDisplayTitle(rec);
     this.ctx.state.pendingDeleteRec = rec;
     this.ctx.state.isDeletePromptOpen = true;
     this.ctx.dom.recDeleteText.text(
