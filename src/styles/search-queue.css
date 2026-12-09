@@ -682,10 +682,89 @@
   color: #fff;
 }
 
+.rec-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem 1.5rem 0.5rem;
+  flex-shrink: 0;
+}
+
+.rec-search {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0 0.9rem;
+  background: rgba(0, 0, 0, 0.4);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 0.4rem;
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.rec-search:focus-within {
+  border-color: #89cff0;
+  box-shadow: 0 0 15px rgba(137, 207, 240, 0.25);
+}
+
+.rec-search-icon {
+  flex-shrink: 0;
+  font-size: 1.4rem;
+  color: rgba(137, 207, 240, 0.7);
+  pointer-events: none;
+}
+
+.rec-search-input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: #fff;
+  font-family: "Rajdhani", sans-serif;
+  font-size: 1.3rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.rec-search-input::placeholder {
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.rec-search-input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.rec-search-clear {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: none;
+  border: none;
+  padding: 0.15rem;
+  font-size: 1.3rem;
+  color: rgba(255, 255, 255, 0.55);
+  cursor: var(--cursor-pointer);
+  transition: color 0.2s ease;
+}
+
+.rec-search-clear:hover {
+  color: #ff5555;
+}
+
+.rec-search-clear.hidden {
+  display: none;
+}
+
 .recordings-list {
   flex: 1;
   overflow-y: auto;
-  padding: 1.5rem 0;
+  padding: 1rem 0 1.5rem;
   display: flex;
   flex-direction: column;
 }
