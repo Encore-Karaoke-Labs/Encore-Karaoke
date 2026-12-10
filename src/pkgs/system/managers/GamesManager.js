@@ -64,13 +64,6 @@ export default class GamesManager {
       "/games/Roulette.js",
     ];
     const manager = this;
-    const gameHost = {
-      showOverlay: (gameId) => manager.showOverlay(gameId),
-      hideOverlay: () => manager.hideOverlay(),
-      get container() {
-        return manager.container;
-      },
-    };
     console.log("[GAMES] Loading games");
 
     for (const gamePath of gamesToLoad) {
@@ -80,6 +73,19 @@ export default class GamesManager {
         const gameId =
           GameDefinition.id ||
           String(gamePath).split("/").pop().replace(/\.js$/i, "").toLowerCase();
+        const pluginPolicy = {
+          hostOnly: new Set(GameDefinition.pluginActions?.hostOnly || []),
+          guest: new Set(GameDefinition.pluginActions?.guest || []),
+        };
+        const gameHost = {
+          showOverlay: (id) => manager.showOverlay(id),
+          hideOverlay: () => manager.hideOverlay(),
+          get container() {
+            return manager.container;
+          },
+          isPluginSenderAllowed: (payload) =>
+            manager.isPluginSenderAllowed(payload, pluginPolicy),
+        };
         const permissions = normalizeGamePermissions(
           gameId,
           GameDefinition.permissions,
@@ -115,6 +121,49 @@ export default class GamesManager {
       });
     }
     return gamesList;
+  }
+
+  /**
+   * Validates that a plugin-data payload comes from a trusted sender.
+   *
+   * Games declare which actions are host-only and which guests may send via
+   * the static `pluginActions` property:
+   *   static pluginActions = { hostOnly: [...], guest: [...] };
+   *
+   * @param {Object} payload - Plugin payload from the Sessions service.
+   * @param {{hostOnly?: Set<string>, guest?: Set<string>}} policy
+   * @returns {boolean}
+   */
+  isPluginSenderAllowed(payload, policy = {}) {
+    const SessionsSvc = this.ctx.services?.SessionsSvc;
+    if (!SessionsSvc || !payload) return false;
+
+    const senderId = payload.senderId;
+    if (!senderId) return false;
+
+    const hostOnly = policy.hostOnly || new Set();
+    const guest = policy.guest || new Set();
+
+    const fromHost = SessionsSvc.isHost
+      ? senderId === SessionsSvc.peer?.id
+      : senderId === SessionsSvc.roomId;
+
+    if (hostOnly.has(payload.action)) {
+      if (!fromHost) {
+        console.warn(
+          `[GAMES] Ignored "${payload.action}" from non-host participant ${senderId}.`,
+        );
+        return false;
+      }
+      return true;
+    }
+
+    if (guest.has(payload.action)) {
+      const participants = SessionsSvc.state?.participants || [];
+      return participants.some((entry) => entry.id === senderId);
+    }
+
+    return false;
   }
 
   showOverlay(gameId) {
