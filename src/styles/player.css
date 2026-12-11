@@ -536,6 +536,11 @@
     forwards;
 }
 
+.intro-card.visible .intro-card-art {
+  animation: introTextSlideInRight 0.38s cubic-bezier(0.165, 0.84, 0.44, 1)
+    0.16s both;
+}
+
 .intro-card.visible .intro-card-left {
   animation: introTextSlideInRight 0.38s cubic-bezier(0.165, 0.84, 0.44, 1) 0.2s
     both;
@@ -559,6 +564,10 @@
   opacity: 1;
   transform: translateY(-50%) translateZ(0) scaleY(1);
   animation: introBackdropOut 0.3s cubic-bezier(0.87, 0, 0.13, 1) 0.35s both;
+}
+
+.intro-card.exiting .intro-card-art {
+  animation: introTextSlideOutLeft 0.3s cubic-bezier(0.87, 0, 0.13, 1) 0s both;
 }
 
 .intro-card.exiting .intro-card-left {
@@ -586,6 +595,27 @@
   width: 100%;
   max-width: 1400px;
   gap: 2.5rem;
+  min-height: 180px;
+}
+
+.intro-card-art {
+  flex: 0 0 auto;
+  width: 180px;
+  height: 180px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.35);
+  border: 2px solid rgba(137, 207, 240, 0.45);
+  box-shadow:
+    0 0 22px rgba(137, 207, 240, 0.25),
+    0 8px 24px rgba(0, 0, 0, 0.55);
+}
+
+.intro-card-art-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .intro-card-left {
