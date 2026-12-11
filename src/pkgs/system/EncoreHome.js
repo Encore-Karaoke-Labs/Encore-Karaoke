@@ -539,6 +539,7 @@ class EncoreController {
                 title: currentSong.title,
                 artist: currentSong.artist,
                 format: fmt?.label || "RS",
+                path: currentSong.path || "",
                 isYouTube: Boolean(this.state.currentSongIsYouTube),
                 isMV: Boolean(this.state.currentSongIsMV),
                 isMIDI: Boolean(this.state.currentSongIsMIDI),
@@ -587,6 +588,7 @@ class EncoreController {
           queueRevision: this.queueRevision,
           songs: queueList.map((item, index) => ({
             ...this.describeSong(item),
+            path: item.path || "",
             order: index + 1,
           })),
         };

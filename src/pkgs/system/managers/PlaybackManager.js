@@ -37,6 +37,7 @@ export default class PlaybackManager {
 
     this.introCardTimer = null;
     this.introCardExitTimer = null;
+    this.introArtToken = 0;
 
     this.scoreScreenSequence = 0;
 
@@ -61,6 +62,50 @@ export default class PlaybackManager {
       return words.slice(0, 8).join(" ") + "...";
     }
     return title;
+  }
+
+  /**
+   * Clears the intro card cover so a previous song's artwork never lingers.
+   */
+  resetIntroArtwork() {
+    this.introArtToken++;
+    const dom = this.ctx.dom;
+    if (dom.introArtImage) dom.introArtImage.attr({ src: null });
+    if (dom.introArt) dom.introArt.classOn("hidden");
+  }
+
+  /**
+   * Loads artwork for the intro card.
+   * @param {Object} song - The track being announced.
+   */
+  async loadIntroArtwork(song) {
+    const dom = this.ctx.dom;
+    if (!dom.introArt || !dom.introArtImage) return;
+
+    const token = ++this.introArtToken;
+    const title = typeof song?.title === "string" ? song.title : "";
+    const artist = typeof song?.artist === "string" ? song.artist : "";
+    const filePath = typeof song?.path === "string" ? song.path : "";
+
+    if ((!title && !filePath) || !window.karaoke?.getAlbumArt) {
+      this.resetIntroArtwork();
+      return;
+    }
+
+    try {
+      const result = await window.karaoke.getAlbumArt({
+        title,
+        artist,
+        filePath,
+      });
+      if (token !== this.introArtToken) return;
+      if (!result?.found || !result.imageUrl) return;
+
+      dom.introArtImage.attr({ src: result.imageUrl });
+      dom.introArt.classOff("hidden");
+    } catch {
+      // Album art is optional.
+    }
   }
 
   scheduleYoutubeSkip(seconds) {
@@ -522,6 +567,7 @@ export default class PlaybackManager {
     modules.scoreHud.hide();
     dom.introCard.classOff("visible");
     dom.introMeta.clear();
+    this.resetIntroArtwork();
     dom.interludeOverlay.classOff("visible");
     state.isInterludeActive = false;
     dom.formatIndicator.styleJs({ opacity: "0" });
@@ -792,6 +838,8 @@ export default class PlaybackManager {
         }
       }
 
+      const introArtPromise = this.loadIntroArtwork(song);
+
       state.currentBpm = pbState.midiInfo
         ? pbState.midiInfo.initialBpm || 120
         : 120;
@@ -835,6 +883,10 @@ export default class PlaybackManager {
       } catch (err) {
         console.error("[PlaybackManager] Failed to prepare lyrics:", err);
       } finally {
+        await Promise.race([
+          introArtPromise,
+          new Promise((resolve) => setTimeout(resolve, 250)),
+        ]);
         await new Promise((resolve) => requestAnimationFrame(resolve));
         dom.introCard.classOff("exiting").classOn("visible");
       }
