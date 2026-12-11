@@ -76,6 +76,8 @@ export const state = {
     isChorusEnabled: true,
     chorusGain: null,
     chorusPitchNode: null,
+    pitchShiftLatencyS: 0,
+    midiLatencyCompensationNode: null,
     hasTraining: false,
     isTrainingEnabled: true,
     trainingGain: null,

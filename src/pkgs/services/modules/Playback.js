@@ -956,6 +956,10 @@ export class FortePlayback {
     const engineState = this.getPlaybackState();
     const engineTime = engineState.currentTime;
     const duration = engineState.duration;
+    const audibleTime = Math.max(
+      0,
+      engineTime - this.audioCore.getPitchShiftLatency(),
+    );
 
     if (
       this.state.playback.isMidi &&
@@ -974,9 +978,9 @@ export class FortePlayback {
 
     this.state.playback.smoothedTime += delta * rate;
 
-    const drift = engineTime - this.state.playback.smoothedTime;
+    const drift = audibleTime - this.state.playback.smoothedTime;
     if (Math.abs(drift) > 0.5) {
-      this.state.playback.smoothedTime = engineTime;
+      this.state.playback.smoothedTime = audibleTime;
     } else {
       this.state.playback.smoothedTime += drift * 0.15;
     }
@@ -1746,7 +1750,9 @@ export class FortePlayback {
           this.state.scoring.vocalGuideAnalyser = vocalGuideAnalyser;
 
           delayNode = this.audioCore.context.createDelay();
-          delayNode.delayTime.value = this.state.scoring.measuredLatencyS;
+          delayNode.delayTime.value =
+            this.state.scoring.measuredLatencyS +
+            this.audioCore.getPitchShiftLatency();
           this.state.scoring.guideVocalDelayNode = delayNode;
         }
 
@@ -1775,6 +1781,7 @@ export class FortePlayback {
             "pitch-shifter-processor",
           );
           this.audioPitchNode.connect(this.state.effects.musicChainInput);
+          this.audioCore.watchPitchShifterLatency(this.audioPitchNode);
         }
 
         const currentTranspose = this.state.playback.transpose || 0;
@@ -1796,6 +1803,7 @@ export class FortePlayback {
             "pitch-shifter-processor",
           );
           this.audioPitchNode.connect(this.state.effects.musicChainInput);
+          this.audioCore.watchPitchShifterLatency(this.audioPitchNode);
         }
 
         const currentTranspose = this.state.playback.transpose || 0;
@@ -1865,9 +1873,14 @@ export class FortePlayback {
     }
 
     this.rhythm?.resume();
+    this.audioCore.applyPitchShiftLatencyCompensation();
     this.dispatchUpdate();
     this.state.playback.lastFrameTime = performance.now();
-    this.state.playback.smoothedTime = this.getPlaybackState().currentTime;
+    this.state.playback.smoothedTime = Math.max(
+      0,
+      this.getPlaybackState().currentTime -
+        this.audioCore.getPitchShiftLatency(),
+    );
 
     if (this.animationFrameId === null) this.timingLoop();
   }
@@ -2127,6 +2140,17 @@ export class FortePlayback {
         .setValueAtTime(pitchFactor, this.audioCore.context.currentTime);
     }
 
+    this.audioCore.applyPitchShiftLatencyCompensation();
+
+    if (this.state.scoring.guideVocalDelayNode) {
+      this.state.scoring.guideVocalDelayNode.delayTime.setTargetAtTime(
+        this.state.scoring.measuredLatencyS +
+          this.audioCore.getPitchShiftLatency(),
+        this.audioCore.context.currentTime,
+        0.01,
+      );
+    }
+
     this.dispatchUpdate();
   }
 
@@ -2274,6 +2298,7 @@ export class FortePlayback {
       this.audioCore.context.currentTime,
       0.05,
     );
+    this.audioCore.applyPitchShiftLatencyCompensation();
     return this.state.playback.isTrainingEnabled;
   }
 
@@ -2291,6 +2316,7 @@ export class FortePlayback {
       this.audioCore.context.currentTime,
       0.05,
     );
+    this.audioCore.applyPitchShiftLatencyCompensation();
     return this.state.playback.isChorusEnabled;
   }
 

@@ -1,3 +1,5 @@
+const WINDOW_SIZE = 4096;
+
 class PitchShifterProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     return [
@@ -15,6 +17,13 @@ class PitchShifterProcessor extends AudioWorkletProcessor {
     ];
     this.writeIndex = 0;
     this.phase = 0.0;
+
+    const latencySamples = WINDOW_SIZE / 2;
+    this.port.postMessage({
+      type: "pitch-shifter-latency",
+      samples: latencySamples,
+      seconds: latencySamples / sampleRate,
+    });
   }
 
   process(inputs, outputs, parameters) {
@@ -32,7 +41,7 @@ class PitchShifterProcessor extends AudioWorkletProcessor {
       return true;
     }
 
-    const windowSize = 4096;
+    const windowSize = WINDOW_SIZE;
     const phaseIncrement = (1.0 - pitchFactor) / windowSize;
 
     for (let i = 0; i < input[0].length; i++) {

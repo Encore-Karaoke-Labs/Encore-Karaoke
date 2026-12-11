@@ -173,6 +173,9 @@ export class ForteAudioCore {
         this.state.effects.musicChainInput,
       );
 
+      this.watchPitchShifterLatency(this.state.effects.chorusPitchNode);
+      this.watchPitchShifterLatency(this.state.effects.trainingPitchNode);
+
       this.state.effects.micMonitorNode.parameters.get("volume").value =
         this.config.audioConfig?.micMonitorVolume ?? 1.0;
 
@@ -198,7 +201,14 @@ export class ForteAudioCore {
       );
 
       this.state.playback.midiGain = this.context.createGain();
-      this.state.playback.midiGain.connect(this.state.effects.musicChainInput);
+      this.state.playback.midiLatencyCompensationNode =
+        this.context.createDelay(1.0);
+      this.state.playback.midiGain.connect(
+        this.state.playback.midiLatencyCompensationNode,
+      );
+      this.state.playback.midiLatencyCompensationNode.connect(
+        this.state.effects.musicChainInput,
+      );
 
       this.state.scoring.musicAnalyser = this.context.createAnalyser();
       this.state.scoring.musicAnalyser.fftSize = 2048;
@@ -218,6 +228,55 @@ export class ForteAudioCore {
     } catch (e) {
       console.error("[FORTE SVC] FATAL: Web Audio API is not supported.", e);
     }
+  }
+
+  /**
+   * Listens for a pitch shifter worklet's latency report.
+   *
+   * @param {AudioWorkletNode} node - Pitch shifter worklet node.
+   */
+  watchPitchShifterLatency(node) {
+    if (!node || !node.port) return;
+    node.port.onmessage = (event) => {
+      const data = event.data;
+      if (!data || data.type !== "pitch-shifter-latency") return;
+      const seconds = Number(data.seconds);
+      if (!Number.isFinite(seconds) || seconds <= 0) return;
+      this.state.playback.pitchShiftLatencyS = seconds;
+      this.applyPitchShiftLatencyCompensation();
+      logVerbose(`Pitch shifter latency ${(seconds * 1000).toFixed(1)}ms`);
+    };
+  }
+
+  /**
+   * Returns the delay (seconds) currently introduced by pitch-shifted audio
+   * paths.
+   * @returns {number} Latency in seconds.
+   */
+  getPitchShiftLatency() {
+    if (!this.state.playback.transpose) return 0;
+    if (this.state.playback.isMidi) {
+      const hasShiftedVocals =
+        (this.state.playback.hasChorus &&
+          this.state.playback.isChorusEnabled) ||
+        (this.state.playback.hasTraining &&
+          this.state.playback.isTrainingEnabled);
+      if (!hasShiftedVocals) return 0;
+    }
+    return this.state.playback.pitchShiftLatencyS || 0;
+  }
+
+  /**
+   * Delays the synth bus.
+   */
+  applyPitchShiftLatencyCompensation() {
+    const node = this.state.playback.midiLatencyCompensationNode;
+    if (!node || !this.context) return;
+    node.delayTime.setTargetAtTime(
+      this.getPitchShiftLatency(),
+      this.context.currentTime,
+      0.01,
+    );
   }
 
   /**
@@ -444,6 +503,10 @@ export class ForteAudioCore {
       if (this.masterCompressor) this.masterCompressor.disconnect();
       if (this.masterGain) this.masterGain.disconnect();
       if (this.sfxGain) this.sfxGain.disconnect();
+      if (this.state.playback.midiGain)
+        this.state.playback.midiGain.disconnect();
+      if (this.state.playback.midiLatencyCompensationNode)
+        this.state.playback.midiLatencyCompensationNode.disconnect();
       if (this.state.recording.destinationNode)
         this.state.recording.destinationNode.disconnect();
       if (this.state.recording.sessionDestinationNode)
