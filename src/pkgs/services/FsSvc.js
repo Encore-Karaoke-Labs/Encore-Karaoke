@@ -498,6 +498,7 @@ const pkg = {
           cdgPath: toAbsolute(toRelative(song.cdgPath)),
           videoPath: toAbsolute(toRelative(song.videoPath)),
           chorusPath: toAbsolute(toRelative(song.chorusPath)),
+          trainingPath: toAbsolute(toRelative(song.trainingPath)),
           midiGuidePath: toAbsolute(toRelative(song.midiGuidePath)),
         };
       };
@@ -585,6 +586,7 @@ const pkg = {
         const fileNameLower = nfc(file.name).toLowerCase();
         if (manifestBgvFiles.has(fileNameLower)) return false;
         if (fileNameLower.includes(".chorus.")) return false;
+        if (fileNameLower.includes(".training.")) return false;
         if (fileNameLower.endsWith(".cho")) return false; // Auxiliary chorus track for SongHub
         if (
           fileNameLower.includes(".guide.") ||
@@ -715,6 +717,12 @@ const pkg = {
                 chorusName = findSibling(`${basename}.chorus.${audioExt}`);
                 if (chorusName) break;
               }
+            }
+
+            let trainingName = null;
+            for (const audioExt of audioExtensions) {
+              trainingName = findSibling(`${basename}.training.${audioExt}`);
+              if (trainingName) break;
             }
 
             const midiGuideName =
@@ -940,6 +948,7 @@ const pkg = {
                 cdgPath: songData.cdgPath,
                 videoPath: videoName,
                 chorusPath: chorusName,
+                trainingPath: trainingName,
                 midiGuidePath: songData.midiGuidePath,
               };
             }
@@ -979,6 +988,7 @@ const pkg = {
             cdgPath: parsedData.cdgPath,
             videoPath: parsedData.videoPath,
             chorusPath: parsedData.chorusPath,
+            trainingPath: parsedData.trainingPath,
             midiGuidePath: parsedData.midiGuidePath,
           };
 
@@ -1002,6 +1012,7 @@ const pkg = {
                 cdgPath: toRelative(s.cdgPath),
                 videoPath: toRelative(s.videoPath),
                 chorusPath: toRelative(s.chorusPath),
+                trainingPath: toRelative(s.trainingPath),
                 midiGuidePath: toRelative(s.midiGuidePath),
               }));
 
