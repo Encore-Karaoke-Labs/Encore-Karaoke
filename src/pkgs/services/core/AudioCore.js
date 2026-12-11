@@ -160,6 +160,19 @@ export class ForteAudioCore {
         this.state.effects.musicChainInput,
       );
 
+      this.state.effects.trainingPitchNode = new AudioWorkletNode(
+        this.context,
+        "pitch-shifter-processor",
+      );
+      this.state.playback.trainingGain = this.context.createGain();
+
+      this.state.effects.trainingPitchNode.connect(
+        this.state.playback.trainingGain,
+      );
+      this.state.playback.trainingGain.connect(
+        this.state.effects.musicChainInput,
+      );
+
       this.state.effects.micMonitorNode.parameters.get("volume").value =
         this.config.audioConfig?.micMonitorVolume ?? 1.0;
 
