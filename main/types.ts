@@ -24,6 +24,7 @@ export interface SongEntry {
   artist?: string;
   videoPath?: string;
   chorusPath?: string;
+  trainingPath?: string;
   type?: "multiplexed" | "mid" | "kar" | "midi" | string;
   [key: string]: unknown;
 }
