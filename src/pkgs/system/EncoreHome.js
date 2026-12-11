@@ -557,6 +557,8 @@ class EncoreController {
           isMIDI: Boolean(this.state.currentSongIsMIDI),
           hasChorus: Boolean(pb?.hasChorus),
           chorusEnabled: Boolean(pb?.isChorusEnabled),
+          hasTraining: Boolean(pb?.hasTraining),
+          trainingEnabled: Boolean(pb?.isTrainingEnabled),
           hasGuideNotes: Boolean(pb?.hasGuideNotes),
           guideMelody: guideLevel?.label || "NORMAL",
           guideMelodyIndex: guideIndex,
@@ -779,6 +781,38 @@ class EncoreController {
         this.infoBar.showChorus(isEnabled);
 
         return { success: true, isChorusEnabled: isEnabled };
+      }
+
+      case "toggle-training": {
+        if (this.state.mode !== "player") {
+          return { success: false, reason: "Not in player mode." };
+        }
+
+        const Forte = this.services.Forte;
+        const pbState = Forte.getPlaybackState();
+
+        if (!this.state.currentSongIsMIDI || !pbState.hasTraining) {
+          this.infoBar.showTemp(
+            "TRAINING",
+            "Not available for this format.",
+            3000,
+          );
+          return { success: false, reason: "Not available for this format." };
+        }
+
+        let isEnabled;
+        if (typeof payload === "boolean") {
+          isEnabled =
+            Boolean(pbState.isTrainingEnabled) === payload
+              ? Boolean(pbState.isTrainingEnabled)
+              : Forte.toggleTraining();
+        } else {
+          isEnabled = Forte.toggleTraining();
+        }
+
+        this.infoBar.showTraining(isEnabled);
+
+        return { success: true, isTrainingEnabled: isEnabled };
       }
 
       case "guide-melody": {
