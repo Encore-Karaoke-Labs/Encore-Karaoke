@@ -334,6 +334,8 @@ export class FortePlayback {
     this.audioElement = null;
     this.animationFrameId = null;
     this.lastScoreTime = 0;
+    this.vocalSyncIntervalMs = 200;
+    this._lastVocalSyncCheck = 0;
     this.guideVolumeSwitchTimeout = null;
     this.loadingPromise = null;
     this.loadId = 0;
@@ -955,6 +957,14 @@ export class FortePlayback {
     const engineTime = engineState.currentTime;
     const duration = engineState.duration;
 
+    if (
+      this.state.playback.isMidi &&
+      now - (this._lastVocalSyncCheck || 0) >= this.vocalSyncIntervalMs
+    ) {
+      this._lastVocalSyncCheck = now;
+      this._syncVocalPlayback(engineTime, now);
+    }
+
     let rate = 1.0;
     if (this.state.playback.isMidi && this.state.playback.sequencer) {
       rate = this.state.playback.sequencer.playbackRate || 1;
@@ -1030,6 +1040,67 @@ export class FortePlayback {
     }
 
     this.animationFrameId = requestAnimationFrame(this.timingLoop);
+  }
+
+  /**
+   * Keeps chorus and training media streams aligned with the MIDI sequencer.
+   *
+   * @param {number} sequencerTime - Current sequencer position in seconds.
+   * @param {number} now - Current performance timestamp in milliseconds.
+   */
+  _syncVocalPlayback(sequencerTime, now) {
+    if (this.state.playback.status !== "playing") return;
+
+    const targetTime = this.state.playback.skipToFirstNoteOn
+      ? Math.max(0, sequencerTime - this.getMidiSkipOffset())
+      : sequencerTime;
+
+    const driftTolerance = 0.1;
+    const sustainedForMs = this.vocalSyncIntervalMs * 3;
+    if (!this._vocalDrift) this._vocalDrift = new Map();
+
+    const streams = [
+      ["chorus", this.chorusElement],
+      ["training", this.trainingElement],
+    ];
+
+    for (const [key, element] of streams) {
+      if (!element || element.ended) {
+        this._vocalDrift.delete(key);
+        continue;
+      }
+
+      if (element.paused) {
+        element
+          .play()
+          .catch((e) => console.error(`Vocal play error (${key}):`, e));
+        this._vocalDrift.delete(key);
+        continue;
+      }
+
+      if (element.seeking || element.readyState < 2) continue;
+
+      const drift = element.currentTime - targetTime;
+      if (Math.abs(drift) <= driftTolerance) {
+        this._vocalDrift.delete(key);
+        continue;
+      }
+
+      const pending = this._vocalDrift.get(key);
+      if (
+        !pending ||
+        pending.element !== element ||
+        Math.sign(pending.drift) !== Math.sign(drift)
+      ) {
+        this._vocalDrift.set(key, { element, drift, since: now });
+        continue;
+      }
+
+      if (now - pending.since >= sustainedForMs) {
+        element.currentTime = targetTime;
+        this._vocalDrift.delete(key);
+      }
+    }
   }
 
   /**
@@ -1220,9 +1291,33 @@ export class FortePlayback {
   }
 
   /**
+   * Builds a synced vocal audio element routed through a pitch-shift node.
+   *
+   * @param {string} url - Audio URL for the vocal track.
+   * @param {AudioWorkletNode} pitchNode - Pitch node the source is routed into.
+   * @returns {Promise<{element: HTMLAudioElement, sourceNode: MediaElementAudioSourceNode}>}
+   */
+  async _createVocalElement(url, pitchNode) {
+    const element = new Audio(url);
+    element.crossOrigin = "anonymous";
+    element.preservesPitch = true;
+
+    await new Promise((resolve) => {
+      element.addEventListener("canplay", resolve, { once: true });
+      element.addEventListener("error", resolve, { once: true });
+    });
+
+    const sourceNode = this.audioCore.context.createMediaElementSource(element);
+    sourceNode.connect(pitchNode);
+
+    return { element, sourceNode };
+  }
+
+  /**
    * Primary load sequencer formatting tracks and establishing variables specific to decoding contexts.
    *
    * @param {string} url - The targeted local media.
+   * @param {Object} options - Load options; `trainingUrl` adds a Training vocal track.
    * @returns {Promise<boolean>} True if all media segments parsed cleanly.
    */
   async loadTrack(url, chorusUrl = null, midiGuideUrl = null, options = {}) {
@@ -1261,6 +1356,8 @@ export class FortePlayback {
     if (this.state.playback.status !== "stopped") this.stopTrack();
     this.rhythm?.stop();
 
+    const trainingUrl = options.trainingUrl || null;
+
     this.state.playback.isBackground = Boolean(options.background);
     this.state.playback.hasMidiGuide = false;
     if (this.audioElement) {
@@ -1293,6 +1390,21 @@ export class FortePlayback {
       this.chorusSourceNode = null;
     }
     this.state.playback.hasChorus = false;
+
+    if (this.trainingElement) {
+      logVerbose("Training exists", trainingUrl);
+      this.trainingElement.pause();
+      this.trainingElement.removeAttribute("src");
+      this.trainingElement.load();
+      this.trainingElement = null;
+    }
+    if (this.trainingSourceNode) {
+      try {
+        this.trainingSourceNode.disconnect();
+      } catch (e) {}
+      this.trainingSourceNode = null;
+    }
+    this.state.playback.hasTraining = false;
 
     if (this.state.playback.sequencer) {
       this.synthesizer.disconnectSequencerFromMidiOutput(
@@ -1379,26 +1491,29 @@ export class FortePlayback {
         this.setTranspose(0);
 
         if (chorusUrl) {
-          this.chorusElement = new Audio(chorusUrl);
-          this.chorusElement.crossOrigin = "anonymous";
-          this.chorusElement.preservesPitch = true;
-
-          await new Promise((resolve) => {
-            this.chorusElement.addEventListener("canplay", resolve, {
-              once: true,
-            });
-            this.chorusElement.addEventListener("error", resolve, {
-              once: true,
-            });
-          });
-
-          this.chorusSourceNode =
-            this.audioCore.context.createMediaElementSource(this.chorusElement);
-          this.chorusSourceNode.connect(this.state.effects.chorusPitchNode);
+          const { element, sourceNode } = await this._createVocalElement(
+            chorusUrl,
+            this.state.effects.chorusPitchNode,
+          );
+          this.chorusElement = element;
+          this.chorusSourceNode = sourceNode;
 
           this.state.playback.hasChorus = true;
           this.state.playback.isChorusEnabled = true;
           this.state.playback.chorusGain.gain.value = 1;
+        }
+
+        if (trainingUrl) {
+          const { element, sourceNode } = await this._createVocalElement(
+            trainingUrl,
+            this.state.effects.trainingPitchNode,
+          );
+          this.trainingElement = element;
+          this.trainingSourceNode = sourceNode;
+
+          this.state.playback.hasTraining = true;
+          this.state.playback.isTrainingEnabled = true;
+          this.state.playback.trainingGain.gain.value = 1;
         }
 
         this.state.playback.buffer = null;
@@ -1581,6 +1696,16 @@ export class FortePlayback {
         this.chorusElement
           .play()
           .catch((e) => console.error("Chorus play error:", e));
+      }
+
+      if (this.state.playback.hasTraining && this.trainingElement) {
+        this.trainingElement.playbackRate = this.state.playback.tempo || 1;
+        if (this.state.playback.status !== "paused") {
+          this.trainingElement.currentTime = 0;
+        }
+        this.trainingElement
+          .play()
+          .catch((e) => console.error("Training play error:", e));
       }
 
       this.state.playback.status = "playing";
@@ -1782,6 +1907,8 @@ export class FortePlayback {
     if (this.state.playback.isMidi) {
       if (this.state.playback.hasChorus && this.chorusElement)
         this.chorusElement.pause();
+      if (this.state.playback.hasTraining && this.trainingElement)
+        this.trainingElement.pause();
       this.state.playback.status = "paused";
     } else {
       if (!this.audioElement) return;
@@ -1856,6 +1983,11 @@ export class FortePlayback {
       if (this.state.playback.hasChorus && this.chorusElement) {
         this.chorusElement.pause();
         this.chorusElement.currentTime = 0;
+      }
+
+      if (this.state.playback.hasTraining && this.trainingElement) {
+        this.trainingElement.pause();
+        this.trainingElement.currentTime = 0;
       }
 
       if (
@@ -1986,6 +2118,15 @@ export class FortePlayback {
         .setValueAtTime(pitchFactor, this.audioCore.context.currentTime);
     }
 
+    if (
+      this.state.playback.hasTraining &&
+      this.state.effects.trainingPitchNode
+    ) {
+      this.state.effects.trainingPitchNode.parameters
+        .get("pitchFactor")
+        .setValueAtTime(pitchFactor, this.audioCore.context.currentTime);
+    }
+
     this.dispatchUpdate();
   }
 
@@ -2022,6 +2163,9 @@ export class FortePlayback {
     if (this.state.playback.hasChorus && this.chorusElement) {
       this.chorusElement.playbackRate = clamped;
     }
+    if (this.state.playback.hasTraining && this.trainingElement) {
+      this.trainingElement.playbackRate = clamped;
+    }
     if (!this.state.playback.isMidi && this.audioElement) {
       this.audioElement.playbackRate = clamped;
     }
@@ -2039,6 +2183,18 @@ export class FortePlayback {
             Math.abs(this.chorusElement.currentTime - chorusSyncTime) > 0.05
           ) {
             this.chorusElement.currentTime = chorusSyncTime;
+          }
+        }
+
+        if (this.state.playback.hasTraining && this.trainingElement) {
+          let trainingSyncTime = syncTime;
+          if (this.state.playback.skipToFirstNoteOn) {
+            trainingSyncTime = Math.max(0, syncTime - this.getMidiSkipOffset());
+          }
+          if (
+            Math.abs(this.trainingElement.currentTime - trainingSyncTime) > 0.05
+          ) {
+            this.trainingElement.currentTime = trainingSyncTime;
           }
         }
       } else if (
@@ -2104,6 +2260,24 @@ export class FortePlayback {
   }
 
   /**
+   * Toggles Training
+   */
+  toggleTraining() {
+    if (!this.state.playback.hasTraining) return false;
+
+    this.state.playback.isTrainingEnabled =
+      !this.state.playback.isTrainingEnabled;
+    const gainValue = this.state.playback.isTrainingEnabled ? 1 : 0;
+
+    this.state.playback.trainingGain.gain.setTargetAtTime(
+      gainValue,
+      this.audioCore.context.currentTime,
+      0.05,
+    );
+    return this.state.playback.isTrainingEnabled;
+  }
+
+  /**
    * Toggles Chorus
    */
   toggleChorus() {
@@ -2154,6 +2328,8 @@ export class FortePlayback {
       isMultiplexed: this.state.playback.isMultiplexed,
       hasChorus: this.state.playback.hasChorus,
       isChorusEnabled: Boolean(this.state.playback.isChorusEnabled),
+      hasTraining: this.state.playback.hasTraining,
+      isTrainingEnabled: Boolean(this.state.playback.isTrainingEnabled),
       volume: this.state.playback.volume,
       hasGuideNotes:
         this.state.playback.guideNotes &&
