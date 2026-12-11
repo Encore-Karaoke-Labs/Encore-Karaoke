@@ -53,6 +53,7 @@ function formatSigned(value) {
 function getFormatLabel(song) {
   const explicit = song?.format || song?.formatLabel;
   if (explicit) return String(explicit).slice(0, 5);
+  if (song?.trainingPath) return "TRN";
   if (song?.chorusPath) return "CHR";
   if (
     song?.isYouTube ||
@@ -83,6 +84,7 @@ function getFormatLabel(song) {
 
 const FORMAT_COLORS = {
   CHR: "#FFD700",
+  TRN: "#FFA53F",
   MIDI: "#D12F9E",
   MP: "#2FD147",
   MV: "#2F6CD1",
@@ -374,6 +376,8 @@ async function init() {
     "bgv-value",
     "btn-chorus",
     "chorus-value",
+    "btn-training",
+    "training-value",
     "btn-record",
     "record-time",
     "tab-songs",
@@ -938,6 +942,8 @@ async function init() {
     const rhythmAvailable = hasSong && Boolean(info?.isMIDI);
     const bgvAvailable = hasSong && !info?.currentSong?.isMV;
     const chorusAvailable = hasSong && Boolean(info?.hasChorus && info?.isMIDI);
+    const trainingAvailable =
+      hasSong && Boolean(info?.hasTraining && info?.isMIDI);
 
     setDisabled(
       "btn-melody",
@@ -959,8 +965,19 @@ async function init() {
       !chorusAvailable,
       "Chorus is not available for this format.",
     );
+    setDisabled(
+      "btn-training",
+      !trainingAvailable,
+      "Training is not available for this format.",
+    );
 
-    return { guideAvailable, rhythmAvailable, bgvAvailable, chorusAvailable };
+    return {
+      guideAvailable,
+      rhythmAvailable,
+      bgvAvailable,
+      chorusAvailable,
+      trainingAvailable,
+    };
   }
 
   function updateFeatureState(info) {
@@ -996,6 +1013,17 @@ async function init() {
     setText(
       dom["chorus-value"],
       availability.chorusAvailable ? (chorusEnabled ? "On" : "Off") : "—",
+    );
+
+    const trainingEnabled =
+      availability.trainingAvailable && Boolean(info?.trainingEnabled);
+    dom["btn-training"]?.setAttribute(
+      "aria-pressed",
+      trainingEnabled ? "true" : "false",
+    );
+    setText(
+      dom["training-value"],
+      availability.trainingAvailable ? (trainingEnabled ? "On" : "Off") : "—",
     );
   }
 
@@ -1215,6 +1243,22 @@ async function init() {
     }
   }
 
+  async function toggleTraining() {
+    if (!window.karaoke?.toggleTraining) return;
+    try {
+      const response = await window.karaoke.toggleTraining();
+      if (response?.success) {
+        const enabled = Boolean(response.isTrainingEnabled);
+        dom["btn-training"]?.setAttribute(
+          "aria-pressed",
+          enabled ? "true" : "false",
+        );
+        setText(dom["training-value"], enabled ? "On" : "Off");
+      }
+    } catch {
+    }
+  }
+
   async function toggleRecording() {
     if (recordInFlight || !window.karaoke?.toggleRecording) return;
     recordInFlight = true;
@@ -1307,6 +1351,9 @@ async function init() {
         break;
       case "chorus":
         void toggleChorus();
+        break;
+      case "training":
+        void toggleTraining();
         break;
       case "record":
         void toggleRecording();
@@ -1416,6 +1463,7 @@ async function init() {
   setText(dom["rhythm-value"], "—");
   setText(dom["bgv-value"], "—");
   setText(dom["chorus-value"], "—");
+  setText(dom["training-value"], "—");
   setText(dom["tempo-value"], "1.0");
   setPlaybackStatus("stopped");
   updateRecording(null);
