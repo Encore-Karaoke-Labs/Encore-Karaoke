@@ -57,7 +57,12 @@ export default class LibraryManager {
       Multiplex: "#2FD147",
       YouTube: "#D12F2F",
       Chorus: "#FFD700",
+      Training: "#FFA53F",
     };
+
+    if (song.trainingPath) {
+      return { label: "TRN", color: colors.Training };
+    }
 
     if (song.chorusPath) {
       return { label: "CHR", color: colors.Chorus };
