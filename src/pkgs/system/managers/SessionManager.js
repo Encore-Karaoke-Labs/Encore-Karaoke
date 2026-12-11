@@ -1439,6 +1439,7 @@ export default class SessionManager {
     );
     dom.introArtist.text(nowPlaying.artist);
     dom.introMeta.text(`Singer: ${singerName}`);
+    void this.ctx.root.playback.loadIntroArtwork(nowPlaying);
     dom.introCard.classOff("exiting").classOn("visible");
 
     if (this._sessionIntroTimer) clearTimeout(this._sessionIntroTimer);
