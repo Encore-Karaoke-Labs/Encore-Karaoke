@@ -368,7 +368,7 @@ const pkg = {
         }
       }
 
-      const dbVersion = "v4";
+      const dbVersion = "v5";
 
       const manifestBgvFiles = new Set();
       const bgvCategories = [
@@ -819,6 +819,30 @@ const pkg = {
                 cdgPath: null,
               };
               let parsedFromMidi = false;
+              let parsedFromTags = false;
+
+              if (
+                extension === "rmi" &&
+                window.desktopIntegration?.ipc?.invoke
+              ) {
+                try {
+                  if (state.buildAbortController?.signal.aborted)
+                    throw new Error("Build cancelled");
+                  const tags = await window.desktopIntegration.ipc.invoke(
+                    "rmi-metadata:read",
+                    fullPath,
+                  );
+                  if (tags?.title) title = tags.title;
+                  if (tags?.artist) artist = tags.artist;
+                  parsedFromTags = Boolean(tags?.title || tags?.artist);
+                } catch (err) {
+                  if (err.message === "Build cancelled") throw err;
+                  console.warn(
+                    `[FsSvc] Failed to read RMID metadata for ${filename}:`,
+                    err,
+                  );
+                }
+              }
 
               if (filename.toLowerCase().endsWith(".xtsp.mid")) {
                 try {
@@ -896,7 +920,7 @@ const pkg = {
                 }
               }
 
-              if (!parsedFromMidi && !isSongHub) {
+              if (!parsedFromMidi && !parsedFromTags && !isSongHub) {
                 let parts = title.split(" - ");
                 if (parts.length >= 2) {
                   artist = parts[0].trim();
