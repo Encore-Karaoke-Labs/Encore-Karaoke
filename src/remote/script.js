@@ -147,6 +147,9 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function getFormatBadge(song) {
+    if (song.trainingPath) {
+      return { label: "TRN", color: "#FFA53F" };
+    }
     if (song.chorusPath) {
       return { label: "CHR", color: "#FFD700" };
     }
