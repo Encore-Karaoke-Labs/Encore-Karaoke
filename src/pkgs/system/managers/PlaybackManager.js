@@ -729,6 +729,12 @@ export default class PlaybackManager {
         chorusUrl = (await NetworkingUtility.getFileLink(song.chorusPath)).href;
       }
 
+      let trainingUrl = null;
+      if (song.trainingPath) {
+        trainingUrl = (await NetworkingUtility.getFileLink(song.trainingPath))
+          .href;
+      }
+
       let midiGuideUrl = null;
       if (song.midiGuidePath) {
         midiGuideUrl = (await NetworkingUtility.getFileLink(song.midiGuidePath))
@@ -736,10 +742,14 @@ export default class PlaybackManager {
       }
 
       if (isStandaloneMV && this.mvPlayer) {
-        await Forte.loadTrack(this.mvPlayer, chorusUrl, midiGuideUrl);
+        await Forte.loadTrack(this.mvPlayer, chorusUrl, midiGuideUrl, {
+          trainingUrl,
+        });
       } else {
         const trackUrl = await NetworkingUtility.getFileLink(song.path);
-        await Forte.loadTrack(trackUrl.href, chorusUrl, midiGuideUrl);
+        await Forte.loadTrack(trackUrl.href, chorusUrl, midiGuideUrl, {
+          trainingUrl,
+        });
       }
 
       const pbState = Forte.getPlaybackState();
@@ -758,9 +768,11 @@ export default class PlaybackManager {
 
       Forte.togglePianoRollVisibility(false);
 
-      let icon = pbState.hasChorus
-        ? "chr.png"
-        : state.currentSongIsMultiplexed
+      let icon = pbState.hasTraining
+        ? "trn.png"
+        : pbState.hasChorus
+          ? "chr.png"
+          : state.currentSongIsMultiplexed
           ? "mp.png"
           : pbState.isMidi
             ? "midi.png"
