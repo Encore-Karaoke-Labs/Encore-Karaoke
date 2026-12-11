@@ -44,6 +44,8 @@ contextBridge.exposeInMainWorld("karaoke", {
     ipcRenderer.invoke("karaoke:tempo-change", direction),
   toggleChorus: (enabled) =>
     ipcRenderer.invoke("karaoke:toggle-chorus", enabled),
+  toggleTraining: (enabled) =>
+    ipcRenderer.invoke("karaoke:toggle-training", enabled),
   setGuideMelody: (level = "cycle") =>
     ipcRenderer.invoke("karaoke:guide-melody", level),
   adjustVolume: (direction = "up") =>
