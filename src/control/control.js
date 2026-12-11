@@ -103,7 +103,9 @@ function applyFormatColor(badge, song) {
 }
 
 function songCacheKey(song) {
-  return `${song?.code || ""}|${song?.title || ""}|${song?.artist || ""}`;
+  return [song?.code, song?.title, song?.artist, song?.path]
+    .map((value) => value || "")
+    .join("|");
 }
 
 /**
@@ -563,6 +565,7 @@ async function init() {
           title: song.title || "",
           artist: song.artist || "",
           code: song.code || "",
+          filePath: song.path || "",
         });
         if (token !== artworkPreloadToken) return;
 
@@ -870,6 +873,7 @@ async function init() {
         title: song.title || "",
         artist: song.artist || "",
         code: song.code || "",
+        filePath: song.path || "",
       });
       if (token !== artToken) return;
 
