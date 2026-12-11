@@ -1,5 +1,5 @@
-import Html from "../libs/html.js";
 import FormatBadge from "../components/FormatBadge.js";
+import Html from "../libs/html.js";
 
 const DEFAULT_INFO_BAR_ICON = "information-circle";
 
@@ -21,6 +21,7 @@ const INFO_BAR_LABEL_ICONS = {
   TRANSPOSE: "swap-vertical",
   BALANCE: "git-compare",
   CHORUS: "people",
+  TRAINING: "mic",
   MELODY: "musical-notes",
   RHYTHM: "pulse-outline",
 
@@ -268,6 +269,18 @@ export class InfoBarModule {
     this.showTemp(
       "CHORUS",
       `<div class="volume-display" style="display: flex; align-items: center; justify-content: center; width: 100%;"><div style="font-weight: 700; color: #ffd700; font-size: 1.2rem;">CHORUS ${enabled ? "ON" : "OFF"}</div></div>`,
+      3000,
+    );
+  }
+
+  /**
+   * Display the training vocal on/off state in the InfoBar.
+   * @param {boolean} enabled - Whether training vocals are enabled.
+   */
+  showTraining(enabled) {
+    this.showTemp(
+      "TRAINING",
+      `<div class="volume-display" style="display: flex; align-items: center; justify-content: center; width: 100%;"><div style="font-weight: 700; color: #ffd700; font-size: 1.2rem;">GUIDE VOCAL ${enabled ? "ON" : "OFF"}</div></div>`,
       3000,
     );
   }
