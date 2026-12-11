@@ -18,7 +18,12 @@ import {
   reduceZoom,
   resetZoom,
 } from "../zoom";
-import { lookupAlbumArt, missingAlbumArt } from "../album-art";
+import {
+  lookupAlbumArt,
+  lookupEmbeddedAlbumArt,
+  missingAlbumArt,
+} from "../album-art";
+import { readRmiMetadata } from "../rmi-metadata";
 import { romanizeText } from "../romanize";
 
 const { getVolume, setVolume } = loudness;
@@ -74,11 +79,40 @@ export function registerAppIpc(): void {
   );
 
   ipcMain.handle(
+    "rmi-metadata:read",
+    async (_event: IpcMainInvokeEvent, filePath?: unknown) => {
+      if (typeof filePath !== "string" || !/\.rmi$/i.test(filePath)) {
+        return null;
+      }
+
+      try {
+        const metadata = await readRmiMetadata(filePath);
+        return {
+          title: metadata.title ?? null,
+          artist: metadata.artist ?? null,
+        };
+      } catch (error) {
+        logger.debug(
+          "LIBRARY",
+          `Failed to read RMID metadata from "${filePath}": ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+        return null;
+      }
+    },
+  );
+
+  ipcMain.handle(
     "album-art:get",
     async (_event: IpcMainInvokeEvent, payload?: unknown) => {
       const request =
         payload && typeof payload === "object"
-          ? (payload as { title?: unknown; artist?: unknown })
+          ? (payload as {
+              title?: unknown;
+              artist?: unknown;
+              filePath?: unknown;
+            })
           : {};
       const title =
         typeof request.title === "string"
@@ -88,6 +122,15 @@ export function registerAppIpc(): void {
         typeof request.artist === "string"
           ? request.artist.trim().slice(0, 120)
           : "";
+      const filePath =
+        typeof request.filePath === "string"
+          ? request.filePath.trim().slice(0, 4096)
+          : "";
+
+      if (filePath) {
+        const embedded = await lookupEmbeddedAlbumArt(filePath);
+        if (embedded) return embedded;
+      }
 
       if (!title) return missingAlbumArt("missing-title");
       return await lookupAlbumArt(title, artist);
