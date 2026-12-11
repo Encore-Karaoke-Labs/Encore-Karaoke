@@ -1,6 +1,7 @@
 import { app } from "electron";
-import type { AlbumArtResult } from "./types";
 import { logger } from "./logger";
+import { readRmiMetadata } from "./rmi-metadata";
+import type { AlbumArtResult } from "./types";
 
 interface MusicBrainzArtistCredit {
   name?: string;
@@ -205,6 +206,40 @@ function cacheAlbumArt(
     if (oldest) albumArtCache.delete(oldest);
   }
   albumArtCache.set(key, { result, expiresAt: Date.now() + ttlMs });
+}
+
+/**
+ * Returns album art embedded in an RMID file, if it carries any.
+ */
+export async function lookupEmbeddedAlbumArt(
+  filePath: string,
+): Promise<AlbumArtResult | null> {
+  if (!/\.rmi$/i.test(filePath)) return null;
+
+  const cacheKey = `embedded|${filePath}`;
+  const cached = albumArtCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return cached.result;
+
+  try {
+    const metadata = await readRmiMetadata(filePath);
+    if (!metadata.picture) return null;
+
+    const result: AlbumArtResult = {
+      found: true,
+      imageUrl: `data:${metadata.picture.mimeType};base64,${metadata.picture.data.toString("base64")}`,
+      source: "embedded",
+    };
+    cacheAlbumArt(cacheKey, result, ALBUM_ART_CACHE_TTL_MS);
+    return result;
+  } catch (error) {
+    logger.debug(
+      "ARTWORK",
+      `Failed to read embedded artwork from "${filePath}": ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+    return null;
+  }
 }
 
 export function missingAlbumArt(reason: string): AlbumArtResult {
