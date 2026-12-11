@@ -552,6 +552,9 @@ export default class NetworkManager {
       case "toggle_chorus":
         input.handleChorusToggle();
         break;
+      case "toggle_training":
+        input.handleTrainingToggle();
+        break;
       case "pan_left":
         input.handlePan("left");
         break;
@@ -621,6 +624,7 @@ export default class NetworkManager {
             path: s.path,
             videoPath: s.videoPath,
             chorusPath: s.chorusPath,
+            trainingPath: s.trainingPath,
           }));
           this.sendToRemote(cmd.identity, {
             type: "songlist_chunk",
@@ -642,6 +646,7 @@ export default class NetworkManager {
           path: s.path,
           videoPath: s.videoPath,
           chorusPath: s.chorusPath,
+          trainingPath: s.trainingPath,
         }));
 
         this.sendToRemote(cmd.identity, {
