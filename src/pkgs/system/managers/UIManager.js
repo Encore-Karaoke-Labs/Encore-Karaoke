@@ -1,7 +1,3 @@
-import Html from "../../../libs/html.js";
-import NetworkingUtility from "../../../libs/networkingUtility.js";
-import { isEmbedded } from "../../../libs/platformHints.js";
-import { findSongByCode } from "../../../libs/songLookup.js";
 import {
   ActionButton,
   FormatBadge,
@@ -12,6 +8,10 @@ import {
   SearchResultItem,
   SongListItem,
 } from "../../../components/index.js";
+import Html from "../../../libs/html.js";
+import NetworkingUtility from "../../../libs/networkingUtility.js";
+import { isEmbedded } from "../../../libs/platformHints.js";
+import { findSongByCode } from "../../../libs/songLookup.js";
 import { COLOR_PALETTES } from "./LyricsEngine.js";
 
 const LYRIC_ROLES = [
@@ -1001,10 +1001,10 @@ export default class UIManager {
 
     const tiers = details.tiers || {};
     const tierValues = [
-      { key: "accurate", label: "ACCURATE", tone: "is-accurate" },
-      { key: "interpreted", label: "INTERPRETED", tone: "is-interpreted" },
-      { key: "problematic", label: "PROBLEMATIC", tone: "is-problematic" },
-      { key: "missed", label: "MISSED", tone: "is-missed" },
+      { key: "accurate", label: "PERFECT", tone: "is-accurate" },
+      { key: "interpreted", label: "GREAT", tone: "is-interpreted" },
+      { key: "problematic", label: "BAD", tone: "is-problematic" },
+      { key: "missed", label: "MISS", tone: "is-missed" },
     ];
 
     const tierGrid = new Html("div")
