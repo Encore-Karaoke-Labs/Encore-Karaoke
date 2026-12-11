@@ -226,13 +226,23 @@ export default class MusicBoxManager {
         }
       }
 
+      let trainingUrl = null;
+      if (song.trainingPath) {
+        try {
+          trainingUrl = (await NetworkingUtility.getFileLink(song.trainingPath))
+            .href;
+        } catch (error) {
+          console.warn("[MusicBox] Could not resolve training track:", error);
+        }
+      }
+
       if (run !== this.generation || !this.playing) return;
 
       const loaded = await this.ctx.services.Forte.loadTrack(
         url,
         chorusUrl,
         null,
-        { background: true },
+        { background: true, trainingUrl },
       );
       if (run !== this.generation || !this.playing) {
         // Only clear the engine if nothing else has taken it over (for
