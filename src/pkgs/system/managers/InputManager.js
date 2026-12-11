@@ -787,6 +787,7 @@ export default class InputManager {
     else if (e.key === "'" || e.key === '"' || e.code === "Quote")
       this.handleRhythmShortcut(e, "right");
     else if (e.key.toLowerCase() === "c") this.handleChorusToggle();
+    else if (e.key.toLowerCase() === "v") this.handleTrainingToggle();
     else if (e.key.toLowerCase() === "g") this.cycleGuideMelody();
     else if (e.key.toLowerCase() === "y") this.handleYKey();
     else if (e.key === " ") this.handleSpace();
@@ -831,6 +832,38 @@ export default class InputManager {
     const isEnabled = Forte.toggleChorus();
 
     modules.infoBar.showChorus(isEnabled);
+  }
+
+  /**
+   * Toggles Training
+   */
+  handleTrainingToggle() {
+    const state = this.ctx.state;
+    const Forte = this.ctx.services.Forte;
+    const modules = this.ctx.modules;
+
+    if (state.mode !== "player") return;
+
+    const pbState = Forte.getPlaybackState();
+
+    if (!state.currentSongIsMIDI || !pbState.hasTraining) {
+      modules.infoBar.showTemp(
+        "TRAINING",
+        "Not available for this format.",
+        3000,
+      );
+      if (typeof modules.dialog === "function") {
+        modules.dialog(
+          new Html("div").classOn("temp-dialog-text").text("NOT AVAILABLE"),
+          2000,
+        );
+      }
+      return;
+    }
+
+    const isEnabled = Forte.toggleTraining();
+
+    modules.infoBar.showTraining(isEnabled);
   }
 
   /**
