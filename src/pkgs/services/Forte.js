@@ -167,6 +167,7 @@ const pkg = {
     loadTrack: (url, chorusUrl = null, midiGuideUrl = null, options) =>
       playback.loadTrack(url, chorusUrl, midiGuideUrl, options),
     toggleChorus: () => playback.toggleChorus(),
+    toggleTraining: () => playback.toggleTraining(),
     playTrack: () => playback.playTrack(),
     pauseTrack: () => playback.pauseTrack(),
     stopTrack: () => playback.stopTrack(),
