@@ -59,10 +59,12 @@ export interface HashCacheEntry {
 
 export type HashCache = Record<string, HashCacheEntry>;
 
+export type AlbumArtSource = "cover-art-archive" | "embedded";
+
 export interface AlbumArtResult {
   found: boolean;
   imageUrl: string | null;
-  source: "cover-art-archive";
+  source: AlbumArtSource;
   reason?: string;
 }
 
