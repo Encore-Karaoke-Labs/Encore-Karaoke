@@ -608,6 +608,15 @@ export default class UIManager {
       .classOn("intro-card-content")
       .appendTo(dom.introCard);
 
+    dom.introArt = new Html("div")
+      .classOn("intro-card-art", "hidden")
+      .appendTo(introContent);
+
+    dom.introArtImage = new Html("img")
+      .classOn("intro-card-art-image")
+      .attr({ alt: "Album art" })
+      .appendTo(dom.introArt);
+
     const introLeft = new Html("div")
       .classOn("intro-card-left")
       .appendTo(introContent);
