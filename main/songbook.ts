@@ -8,9 +8,9 @@ import {
 import fs from "node:fs";
 import path from "node:path";
 import PDFDocument from "pdfkit";
-import { appState } from "./state";
 import { logger } from "./logger";
 import { platformHints } from "./runtime";
+import { appState } from "./state";
 import type {
   SaveCachePayload,
   SongbookExportPayload,
@@ -302,15 +302,18 @@ export function registerSongbookIpc(): void {
             let formatText = "[RS]";
             let formatColor = "#B02FD1";
 
-            if (song.videoPath) {
-              formatText = "[MV]";
-              formatColor = "#2F6CD1";
+            if (song.trainingPath) {
+              formatText = "[TRN]";
+              formatColor = "#FFA53F";
             } else if (song.chorusPath) {
               formatText = "[CHR]";
               formatColor = "#FFD700";
             } else if (song.type === "multiplexed") {
               formatText = "[MP]";
               formatColor = "#2FD147";
+            } else if (song.videoPath) {
+              formatText = "[MV]";
+              formatColor = "#2F6CD1";
             } else if (
               song.type === "mid" ||
               song.type === "kar" ||
