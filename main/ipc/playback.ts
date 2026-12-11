@@ -102,6 +102,13 @@ export function registerPlaybackIpc(): void {
   );
 
   ipcMain.handle(
+    "karaoke:toggle-training",
+    async (_event: IpcMainInvokeEvent, enabled?: boolean) => {
+      return await requestAppView("toggle-training", enabled);
+    },
+  );
+
+  ipcMain.handle(
     "karaoke:guide-melody",
     async (
       _event: IpcMainInvokeEvent,
