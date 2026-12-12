@@ -274,13 +274,16 @@ export class InfoBarModule {
   }
 
   /**
-   * Display the training vocal on/off state in the InfoBar.
+   * Display the training vocal mode in the InfoBar.
    * @param {boolean} enabled - Whether training vocals are enabled.
+   * @param {boolean} assistEnabled - Whether the guide vocal auto-ducks while
+   *   the microphone is active.
    */
-  showTraining(enabled) {
+  showTraining(enabled, assistEnabled = false) {
+    const mode = !enabled ? "OFF" : assistEnabled ? "ASSIST" : "ON";
     this.showTemp(
       "TRAINING",
-      `<div class="volume-display" style="display: flex; align-items: center; justify-content: center; width: 100%;"><div style="font-weight: 700; color: #ffd700; font-size: 1.2rem;">GUIDE VOCAL ${enabled ? "ON" : "OFF"}</div></div>`,
+      `<div class="volume-display" style="display: flex; align-items: center; justify-content: center; width: 100%;"><div style="font-weight: 700; color: #ffd700; font-size: 1.2rem;">GUIDE VOCAL ${mode}</div></div>`,
       3000,
     );
   }
