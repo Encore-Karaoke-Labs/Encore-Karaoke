@@ -861,9 +861,12 @@ export default class InputManager {
       return;
     }
 
-    const isEnabled = Forte.toggleTraining();
+    const mode = Forte.cycleTraining();
 
-    modules.infoBar.showTraining(isEnabled);
+    modules.infoBar.showTraining(
+      mode.isTrainingEnabled,
+      mode.isTrainingAssistEnabled,
+    );
   }
 
   /**
