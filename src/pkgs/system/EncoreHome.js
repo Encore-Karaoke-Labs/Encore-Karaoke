@@ -559,6 +559,7 @@ class EncoreController {
           chorusEnabled: Boolean(pb?.isChorusEnabled),
           hasTraining: Boolean(pb?.hasTraining),
           trainingEnabled: Boolean(pb?.isTrainingEnabled),
+          trainingAssistEnabled: Boolean(pb?.isTrainingAssistEnabled),
           hasGuideNotes: Boolean(pb?.hasGuideNotes),
           guideMelody: guideLevel?.label || "NORMAL",
           guideMelodyIndex: guideIndex,
@@ -801,18 +802,25 @@ class EncoreController {
         }
 
         let isEnabled;
+        let isAssistEnabled;
         if (typeof payload === "boolean") {
-          isEnabled =
-            Boolean(pbState.isTrainingEnabled) === payload
-              ? Boolean(pbState.isTrainingEnabled)
-              : Forte.toggleTraining();
+          isEnabled = Forte.setTrainingEnabled(payload);
+          isAssistEnabled = Boolean(
+            Forte.getPlaybackState().isTrainingAssistEnabled,
+          );
         } else {
-          isEnabled = Forte.toggleTraining();
+          const mode = Forte.cycleTraining();
+          isEnabled = mode.isTrainingEnabled;
+          isAssistEnabled = mode.isTrainingAssistEnabled;
         }
 
-        this.infoBar.showTraining(isEnabled);
+        this.infoBar.showTraining(isEnabled, isAssistEnabled);
 
-        return { success: true, isTrainingEnabled: isEnabled };
+        return {
+          success: true,
+          isTrainingEnabled: isEnabled,
+          isTrainingAssistEnabled: isAssistEnabled,
+        };
       }
 
       case "guide-melody": {
