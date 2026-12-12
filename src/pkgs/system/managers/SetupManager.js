@@ -2033,18 +2033,19 @@ export default class SetupManager {
   }
 
   parseLrc(text) {
-    const regex = /\[(\d{2}):(\d{2})\.(\d{2,3})\]/;
+    const regex = /\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]/;
+    const wordRegex = /<\d{1,2}:\d{2}(?:[.:]\d{1,3})?>/g;
     if (!text) return [];
     return text
       .split("\n")
       .map((line) => {
         const match = line.match(regex);
         if (!match) return null;
-        const time =
-          parseInt(match[1]) * 60 +
-          parseInt(match[2]) +
-          parseInt(match[3].padEnd(3, "0")) / 1000;
-        const txt = line.replace(regex, "").trim();
+        const fraction = match[3]
+          ? parseInt(match[3].padEnd(3, "0").slice(0, 3)) / 1000
+          : 0;
+        const time = parseInt(match[1]) * 60 + parseInt(match[2]) + fraction;
+        const txt = line.replace(regex, "").replace(wordRegex, "").trim();
         return txt ? { time, text: txt } : null;
       })
       .filter(Boolean);

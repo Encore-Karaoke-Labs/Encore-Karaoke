@@ -41,6 +41,23 @@ const FINAL_LINE_MAX_READ_MS = 10000;
 const FINAL_LINE_MIN_HOLD_MS = 2500;
 const FINAL_LINE_FADE_MS = 1500;
 
+const LRC_LINE_TIMESTAMP = /\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
+const LRC_WORD_TIMESTAMP = /<(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?>/g;
+
+/**
+ * Converts a timestamp regex match into seconds.
+ * @param {RegExpMatchArray} match
+ * @returns {number}
+ */
+const parseLrcTimestamp = (match) => {
+  const minutes = Number.parseInt(match[1], 10) || 0;
+  const seconds = Number.parseInt(match[2], 10) || 0;
+  const fraction = match[3]
+    ? Number.parseInt(match[3].padEnd(3, "0").slice(0, 3), 10) || 0
+    : 0;
+  return minutes * 60 + seconds + fraction / 1000;
+};
+
 export const COLOR_PALETTES = {
   white: {
     label: "White",
@@ -234,6 +251,7 @@ export default class LyricsEngine {
     this.lastMediaTimeUpdate = null;
 
     this.lyricMode = null;
+    this.hasEnhancedLrc = false;
     this.drawLoopActive = false;
 
     this.remoteLyricsActive = false;
@@ -285,6 +303,7 @@ export default class LyricsEngine {
     this.remoteLyricsSongKey = null;
     this.remoteLyricConfig = null;
     this.lyricMode = null;
+    this.hasEnhancedLrc = false;
     this.drawLoopActive = false;
     this.lastLyricsTimeBroadcast = 0;
     this.lastSessionLyricsPayload = null;
@@ -535,11 +554,15 @@ export default class LyricsEngine {
   }
 
   /**
-   * Whether the active lyric source is line-by-line LRC, which never wipes.
+   * Whether the active lyric source is line-by-line, which never wipes.
    */
   isOverlayLineByLine() {
     const isMidi = Boolean(this.midiLines && this.midiLines.length > 0);
-    return !isMidi && Boolean(this.parsedLrc && this.parsedLrc.length > 0);
+    return (
+      !isMidi &&
+      !this.hasEnhancedLrc &&
+      Boolean(this.parsedLrc && this.parsedLrc.length > 0)
+    );
   }
 
   /**
@@ -599,7 +622,7 @@ export default class LyricsEngine {
           role: isDuet ? s.duetRole || "default" : "default",
         };
 
-        if (!isLrc) {
+        if (isMidi || s.isTimed) {
           const start = Number(s.absoluteTime);
           const end = Number(s.endTime);
           if (Number.isFinite(start) && Number.isFinite(end)) {
@@ -1032,6 +1055,9 @@ export default class LyricsEngine {
       this.parsedLrc = await this.parseLrc(lrcText);
 
       if (this.parsedLrc.length > 0) {
+        this.hasEnhancedLrc = this.parsedLrc.some(
+          (line) => Array.isArray(line.words) && line.words.length > 0,
+        );
         this.lyricMode = "lrc";
         this._buildLrcSyllables();
         this.currentLrcLine1 = this.parsedLrc[0];
@@ -1088,6 +1114,16 @@ export default class LyricsEngine {
   _buildLrcSyllables() {
     for (let i = 0; i < this.parsedLrc.length; i++) {
       let line = this.parsedLrc[i];
+
+      if (Array.isArray(line.words) && line.words.length > 0) {
+        line.syllables = this._buildEnhancedLrcSyllables(line, i);
+        if (line.syllables.length > 0) {
+          line.isEnhanced = true;
+          continue;
+        }
+      }
+
+      line.isEnhanced = false;
       let needsRomaji = this.asianRegex.test(line.text);
       let syllables = [];
 
@@ -1122,10 +1158,59 @@ export default class LyricsEngine {
           durationTicks: 0,
           duetRole: "default",
           isHidden: trimmed === "",
+          isTimed: false,
         });
       }
       line.syllables = syllables;
     }
+  }
+
+  /**
+   * Builds word-timed syllables for a single Enhanced LRC line.
+   * @param {Object} line
+   * @param {number} lineIndex
+   * @returns {Array<Object>}
+   */
+  _buildEnhancedLrcSyllables(line, lineIndex) {
+    const words = line.words;
+    const nextLineTime = this.parsedLrc[lineIndex + 1]?.time;
+    const syllables = [];
+
+    for (let i = 0; i < words.length; i++) {
+      const word = words[i];
+      const text = word.text || "";
+      if (!text.trim()) continue;
+
+      const start = Math.max(line.time, Number(word.time) || line.time);
+      let endTime;
+
+      if (i + 1 < words.length) {
+        endTime = Math.max(start, Number(words[i + 1].time) || start);
+      } else if (Number.isFinite(nextLineTime) && nextLineTime > start) {
+        endTime = nextLineTime;
+      } else {
+        endTime = start + 1;
+      }
+
+      if (i + 1 >= words.length) {
+        endTime = Math.min(endTime, start + 1.5);
+      }
+
+      syllables.push({
+        text,
+        rawText: text,
+        furigana: null,
+        blockWidth: 0,
+        absoluteTime: start,
+        endTime,
+        durationTicks: 0,
+        duetRole: "default",
+        isHidden: false,
+        isTimed: true,
+      });
+    }
+
+    return syllables;
   }
 
   /**
@@ -1153,11 +1238,20 @@ export default class LyricsEngine {
 
     const parsedLrc = isMidi
       ? []
-      : (this.parsedLrc || []).map((line) => ({
-          time: line.time,
-          text: line.text,
-          romanized: line.romanized || "",
-        }));
+      : (this.parsedLrc || []).map((line) => {
+          const entry = {
+            time: line.time,
+            text: line.text,
+            romanized: line.romanized || "",
+          };
+          if (Array.isArray(line.words) && line.words.length > 0) {
+            entry.words = line.words.map((word) => ({
+              text: word.text || "",
+              time: word.time,
+            }));
+          }
+          return entry;
+        });
 
     if (!midiLines?.length && !parsedLrc.length) return null;
 
@@ -1215,6 +1309,9 @@ export default class LyricsEngine {
       this.lyricMode = "lrc";
       this.midiLines = null;
       this.parsedLrc = data.parsedLrc;
+      this.hasEnhancedLrc = this.parsedLrc.some(
+        (line) => Array.isArray(line.words) && line.words.length > 0,
+      );
       this._buildLrcSyllables();
       this.currentLrcLine1 = this.parsedLrc[0];
       this.currentLrcLine2 = this.parsedLrc[1];
@@ -1356,20 +1453,59 @@ export default class LyricsEngine {
   }
 
   async parseLrc(text) {
-    const regex = /\[(\d{2}):(\d{2})\.(\d{2,3})\]/;
     if (!text) return [];
 
     const entries = [];
-    for (const line of text.split("\n")) {
-      const match = line.match(regex);
-      if (!match) continue;
-      const time =
-        parseInt(match[1]) * 60 +
-        parseInt(match[2]) +
-        parseInt(match[3].padEnd(3, "0")) / 1000;
-      const txt = line.replace(regex, "").trim();
+    for (const line of text.split(/\r\n|\r|\n/)) {
+      const lineTimestamps = [...line.matchAll(LRC_LINE_TIMESTAMP)];
+      if (lineTimestamps.length === 0) continue;
+
+      const content = line.replace(LRC_LINE_TIMESTAMP, "");
+      const txt = content.replace(LRC_WORD_TIMESTAMP, "").trim();
       if (!txt) continue;
-      entries.push({ time, text: txt, romanized: "" });
+
+      const wordMatches = [...content.matchAll(LRC_WORD_TIMESTAMP)];
+      const words = [];
+
+      if (wordMatches.length > 0) {
+        const firstMatch = wordMatches[0];
+        if (firstMatch.index > 0) {
+          words.push({
+            text: content.slice(0, firstMatch.index),
+            time: parseLrcTimestamp(lineTimestamps[0]),
+          });
+        }
+
+        for (let i = 0; i < wordMatches.length; i++) {
+          const match = wordMatches[i];
+          const textStart = match.index + match[0].length;
+          const textEnd =
+            i + 1 < wordMatches.length
+              ? wordMatches[i + 1].index
+              : content.length;
+
+          words.push({
+            text: content.slice(textStart, textEnd),
+            time: parseLrcTimestamp(match),
+          });
+        }
+      }
+
+      for (const lineTimestamp of lineTimestamps) {
+        entries.push({
+          time: parseLrcTimestamp(lineTimestamp),
+          text: txt,
+          romanized: "",
+          ...(words.length > 0
+            ? {
+                words: words.map((word) => ({
+                  text: word.text,
+                  time: word.time,
+                })),
+              }
+            : {}),
+        });
+      }
     }
 
     const ROMANIZE_CONCURRENCY = 4;
@@ -2448,6 +2584,7 @@ export default class LyricsEngine {
     const isMidiMode = Boolean(this.midiLines && this.midiLines.length > 0);
     const isLrcMode =
       !isMidiMode && this.parsedLrc && this.parsedLrc.length > 0;
+    const isEnhancedLrcMode = isLrcMode && this.hasEnhancedLrc;
 
     if (isMidiMode || isLrcMode) {
       if (!this.renderableLines) {
@@ -2506,6 +2643,16 @@ export default class LyricsEngine {
           : this.currentSongLineIndex === 0;
 
         if (isFirstLineGroup) {
+          const lineStart = Number(line.syllables?.[0]?.absoluteTime);
+
+          if (
+            isEnhancedLrcMode &&
+            Number.isFinite(lineStart) &&
+            currentTime >= lineStart
+          ) {
+            return 1.0;
+          }
+
           const maxLead = Math.min(firstLineGroupStartTime, 4.0);
           const staggerDelay = Math.min(0.5, maxLead / 4);
           const fadeDuration = 0.5;
@@ -2552,9 +2699,11 @@ export default class LyricsEngine {
           : this.currentSongLineIndex === 0;
         let lineAlpha = finalFadeAlpha;
 
-        if (isLrcMode && line.isPreviousLine) {
+        if (isEnhancedLrcMode && !line.isNextLine) {
           lineAlpha = finalFadeAlpha;
-        } else if (isLrcMode && this.lrcChangeTime) {
+        } else if (isLrcMode && line.isPreviousLine) {
+          lineAlpha = finalFadeAlpha;
+        } else if (isLrcMode && !isEnhancedLrcMode && this.lrcChangeTime) {
           lineAlpha =
             Math.min(
               1.0,
@@ -2572,15 +2721,15 @@ export default class LyricsEngine {
           if (s.isHidden) return;
           let progress = 0;
 
-          if (isLrcMode) {
-            progress = 1;
-          } else {
+          if (isMidiMode || s.isTimed) {
             if (currentTime >= s.endTime) progress = 1;
             else if (currentTime >= s.absoluteTime) {
               const duration = s.endTime - s.absoluteTime;
               progress =
                 duration > 0 ? (currentTime - s.absoluteTime) / duration : 1;
             }
+          } else if (isLrcMode) {
+            progress = 1;
           }
 
           if (progress > 0) {
@@ -2592,7 +2741,7 @@ export default class LyricsEngine {
             let clipLeft = s.layoutX - 5;
             let clipWidth = 0;
 
-            if (isLrcMode) {
+            if (isLrcMode && !s.isTimed) {
               clipWidth = s.blockWidth + 10;
             } else {
               let indW = s.indicatorWidth || 0;
