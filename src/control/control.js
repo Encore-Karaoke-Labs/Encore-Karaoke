@@ -1017,13 +1017,21 @@ async function init() {
 
     const trainingEnabled =
       availability.trainingAvailable && Boolean(info?.trainingEnabled);
+    const trainingAssist =
+      trainingEnabled && Boolean(info?.trainingAssistEnabled);
     dom["btn-training"]?.setAttribute(
       "aria-pressed",
       trainingEnabled ? "true" : "false",
     );
     setText(
       dom["training-value"],
-      availability.trainingAvailable ? (trainingEnabled ? "On" : "Off") : "—",
+      availability.trainingAvailable
+        ? trainingEnabled
+          ? trainingAssist
+            ? "Assist"
+            : "On"
+          : "Off"
+        : "—",
     );
   }
 
@@ -1249,11 +1257,15 @@ async function init() {
       const response = await window.karaoke.toggleTraining();
       if (response?.success) {
         const enabled = Boolean(response.isTrainingEnabled);
+        const assist = enabled && Boolean(response.isTrainingAssistEnabled);
         dom["btn-training"]?.setAttribute(
           "aria-pressed",
           enabled ? "true" : "false",
         );
-        setText(dom["training-value"], enabled ? "On" : "Off");
+        setText(
+          dom["training-value"],
+          enabled ? (assist ? "Assist" : "On") : "Off",
+        );
       }
     } catch {
     }
