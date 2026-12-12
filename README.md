@@ -57,7 +57,7 @@
 
 - **Versatile Media Support (MVs & Multiplex)**
   - Supports MIDI karaoke (`.mid`, `.kar`) with SoundFont (`.sf2`, `.sf3` & `.dls`) playback.
-  - Supports audio tracks (`.mp3`, `.wav`, `.m4a`, `.ogg`) paired with `.lrc` lyrics or CDG.
+  - Supports audio tracks (`.mp3`, `.wav`, `.m4a`, `.ogg`) paired with `.lrc` lyrics (including Enhanced LRC word timings) or CDG.
   - Supports high-quality MVs (Music Videos) (`.mp4`, `.mkv`, `.webm`, `.avi`).
   - Full support for **Multiplex tracks** (pan left/right to toggle the guide vocal).
 - **Native YouTube Integration**
@@ -103,6 +103,7 @@ D:/EncoreLibrary/                                             # Should work for 
  ├── [Your Artist] - [Song].cdg                               # or matching CDG file
  ├── [Your Artist] - [Song].mp4                               # Video files for MTV
  ├── [Your Artist] - [Song].mid/.kar                          # MIDI files
+ ├── [Your Artist] - [Song].training.ogg                      # Lead vocals for MIDI files (OGG is recommended)
  └── [Your Artist] - [Song].chorus.ogg                        # Backing vocals for MIDI files (OGG is recommended)
 ```
 
