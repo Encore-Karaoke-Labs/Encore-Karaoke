@@ -80,6 +80,7 @@ export const state = {
     midiLatencyCompensationNode: null,
     hasTraining: false,
     isTrainingEnabled: true,
+    isTrainingAssistEnabled: true,
     trainingGain: null,
     trainingPitchNode: null,
     volume: 1,
