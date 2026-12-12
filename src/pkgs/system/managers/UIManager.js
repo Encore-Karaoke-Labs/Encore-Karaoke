@@ -198,7 +198,10 @@ export default class UIManager {
         title: "Forte Engine & Audio Effects",
         items: [
           { key: "C", desc: "Toggle Chorus backing vocals" },
-          { key: "V", desc: "Toggle Training vocals" },
+          {
+            key: "V",
+            desc: "Cycle Training vocal mode",
+          },
           { key: "G", desc: "Adjust guide melody" },
           { key: "; / '", desc: "Cycle rhythm patterns" },
           {
