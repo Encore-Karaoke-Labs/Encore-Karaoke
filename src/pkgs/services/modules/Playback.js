@@ -13,6 +13,8 @@ import { KEY_CANDIDATES, correlateChroma } from "./KeyDetection.js";
 const GUIDE_CLARITY_THRESHOLD = 0.5;
 const MIN_VOCAL_HZ = 75;
 const MAX_VOCAL_HZ = 1200;
+const TRAINING_ASSIST_RMS_GATE = 0.015;
+const TRAINING_ASSIST_HOLD_MS = 250;
 
 /**
  * Counts how many lyric timestamps have a matching note.
@@ -339,6 +341,9 @@ export class FortePlayback {
     this.guideVolumeSwitchTimeout = null;
     this.loadingPromise = null;
     this.loadId = 0;
+    this.assistAnalyserBuffer = null;
+    this.assistHoldUntil = 0;
+    this.trainingGainTarget = 1;
 
     this.timingLoop = this.timingLoop.bind(this);
   }
@@ -1029,6 +1034,10 @@ export class FortePlayback {
       }
     }
 
+    if (this.state.playback.hasTraining) {
+      this._updateTrainingAssist();
+    }
+
     document.dispatchEvent(
       new CustomEvent("Encore.Forte.Playback.TimeUpdate", {
         detail: { currentTime, duration },
@@ -1517,7 +1526,10 @@ export class FortePlayback {
 
           this.state.playback.hasTraining = true;
           this.state.playback.isTrainingEnabled = true;
+          this.state.playback.isTrainingAssistEnabled = true;
           this.state.playback.trainingGain.gain.value = 1;
+          this.trainingGainTarget = 1;
+          this.assistHoldUntil = 0;
         }
 
         this.state.playback.buffer = null;
@@ -2284,22 +2296,146 @@ export class FortePlayback {
   }
 
   /**
-   * Toggles Training
+   * Applies a target gain to the Training vocal bus.
+   *
+   * @param {number} gainValue - 0 to mute, 1 to play.
    */
-  toggleTraining() {
-    if (!this.state.playback.hasTraining) return false;
+  _setTrainingGain(gainValue) {
+    const gain = this.state.playback.trainingGain;
+    if (!gain || !this.audioCore.context) return;
+    if (this.trainingGainTarget === gainValue) return;
 
-    this.state.playback.isTrainingEnabled =
-      !this.state.playback.isTrainingEnabled;
-    const gainValue = this.state.playback.isTrainingEnabled ? 1 : 0;
-
-    this.state.playback.trainingGain.gain.setTargetAtTime(
+    this.trainingGainTarget = gainValue;
+    gain.gain.setTargetAtTime(
       gainValue,
       this.audioCore.context.currentTime,
       0.05,
     );
+  }
+
+  /**
+   * Ducks the Training vocal while the microphone picks up the singer, then
+   * restores it after a short hold once they stop.
+   */
+  _updateTrainingAssist() {
+    const playback = this.state.playback;
+    if (!playback.isTrainingEnabled) return;
+
+    if (!playback.isTrainingAssistEnabled) {
+      this._setTrainingGain(1);
+      return;
+    }
+
+    const analyser = this.state.scoring.micAnalyser;
+    if (!analyser) {
+      this.assistHoldUntil = 0;
+      this._setTrainingGain(1);
+      return;
+    }
+
+    if (
+      !this.assistAnalyserBuffer ||
+      this.assistAnalyserBuffer.length !== analyser.fftSize
+    ) {
+      this.assistAnalyserBuffer = new Float32Array(analyser.fftSize);
+    }
+
+    analyser.getFloatTimeDomainData(this.assistAnalyserBuffer);
+    let sumSquares = 0;
+    for (let i = 0; i < this.assistAnalyserBuffer.length; i++) {
+      sumSquares += this.assistAnalyserBuffer[i] * this.assistAnalyserBuffer[i];
+    }
+    const rms = Math.sqrt(sumSquares / this.assistAnalyserBuffer.length);
+    const now = performance.now();
+
+    if (rms >= TRAINING_ASSIST_RMS_GATE) {
+      this.assistHoldUntil = now + TRAINING_ASSIST_HOLD_MS;
+    }
+
+    this._setTrainingGain(now < this.assistHoldUntil ? 0 : 1);
+  }
+
+  /**
+   * Enables or disables Training playback.
+   *
+   * @param {boolean} enabled - Whether Training vocals should play.
+   * @returns {boolean} The resulting Training enabled state.
+   */
+  setTrainingEnabled(enabled) {
+    if (!this.state.playback.hasTraining) return false;
+
+    this.state.playback.isTrainingEnabled = Boolean(enabled);
+    this.assistHoldUntil = 0;
+
+    if (!this.state.playback.isTrainingEnabled) {
+      this._setTrainingGain(0);
+    } else if (this.state.playback.isTrainingAssistEnabled) {
+      this._updateTrainingAssist();
+    } else {
+      this._setTrainingGain(1);
+    }
+
     this.audioCore.applyPitchShiftLatencyCompensation();
     return this.state.playback.isTrainingEnabled;
+  }
+
+  /**
+   * Enables or disables automatic ducking of the Training vocal.
+   *
+   * @param {boolean} enabled - Whether the assist should remove the guide
+   *   vocal while the microphone is active.
+   * @returns {boolean} The resulting assist enabled state.
+   */
+  setTrainingAssistEnabled(enabled) {
+    if (!this.state.playback.hasTraining) return false;
+
+    this.state.playback.isTrainingAssistEnabled = Boolean(enabled);
+    this.assistHoldUntil = 0;
+
+    if (this.state.playback.isTrainingEnabled) {
+      if (this.state.playback.isTrainingAssistEnabled) {
+        this._updateTrainingAssist();
+      } else {
+        this._setTrainingGain(1);
+      }
+    }
+
+    return this.state.playback.isTrainingAssistEnabled;
+  }
+
+  /**
+   * Toggles Training playback.
+   *
+   * @returns {boolean} The resulting Training enabled state.
+   */
+  toggleTraining() {
+    return this.setTrainingEnabled(!this.state.playback.isTrainingEnabled);
+  }
+
+  /**
+   * Cycles Training between Assist, On, and Off.
+   *
+   * @returns {{isTrainingEnabled: boolean, isTrainingAssistEnabled: boolean}}
+   *   The resulting Training mode.
+   */
+  cycleTraining() {
+    const playback = this.state.playback;
+
+    if (playback.hasTraining) {
+      if (!playback.isTrainingEnabled) {
+        this.setTrainingAssistEnabled(true);
+        this.setTrainingEnabled(true);
+      } else if (playback.isTrainingAssistEnabled) {
+        this.setTrainingAssistEnabled(false);
+      } else {
+        this.setTrainingEnabled(false);
+      }
+    }
+
+    return {
+      isTrainingEnabled: Boolean(playback.isTrainingEnabled),
+      isTrainingAssistEnabled: Boolean(playback.isTrainingAssistEnabled),
+    };
   }
 
   /**
@@ -2356,6 +2492,9 @@ export class FortePlayback {
       isChorusEnabled: Boolean(this.state.playback.isChorusEnabled),
       hasTraining: this.state.playback.hasTraining,
       isTrainingEnabled: Boolean(this.state.playback.isTrainingEnabled),
+      isTrainingAssistEnabled: Boolean(
+        this.state.playback.isTrainingAssistEnabled,
+      ),
       volume: this.state.playback.volume,
       hasGuideNotes:
         this.state.playback.guideNotes &&
