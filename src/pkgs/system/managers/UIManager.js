@@ -530,19 +530,19 @@ export default class UIManager {
       onClick: () => this.ctx.modules.mixer.toggle(),
     }).appendTo(dom.bottomActions);
 
-    new ActionButton({
-      icon: "people",
-      label: "Sessions (S)",
-      onClick: () => this.ctx.root.sessions.toggleSessionModal(),
-    }).appendTo(dom.bottomActions);
-
-    new ActionButton({
-      icon: "person-circle",
-      label: "Account (A)",
-      onClick: () => this.ctx.root.account.toggleAccountModal(),
-    }).appendTo(dom.bottomActions);
-
     if (!this.embedded) {
+      new ActionButton({
+        icon: "people",
+        label: "Sessions (S)",
+        onClick: () => this.ctx.root.sessions.toggleSessionModal(),
+      }).appendTo(dom.bottomActions);
+
+      new ActionButton({
+        icon: "person-circle",
+        label: "Account (A)",
+        onClick: () => this.ctx.root.account.toggleAccountModal(),
+      }).appendTo(dom.bottomActions);
+
       new ActionButton({
         icon: "radio-outline",
         label: "Broadcast (B)",
