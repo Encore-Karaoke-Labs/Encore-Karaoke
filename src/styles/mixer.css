@@ -104,6 +104,11 @@
   background: rgba(137, 207, 240, 0.06);
 }
 
+.chain-monitor-toggle.focused {
+  border-color: #ffd700;
+  background: rgba(255, 215, 0, 0.15);
+}
+
 .mixer-monitor-label {
   font-size: 0.85rem;
   font-weight: 700;

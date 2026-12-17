@@ -415,6 +415,7 @@ export class MixerModule {
           this.Forte.setMicMonitorWetOnly?.(checked);
         },
       }).appendTo(monitorToggle);
+      this.chainItems.push({ type: "monitor", el: monitorToggle });
     }
 
     new Html("h3")
@@ -481,7 +482,9 @@ export class MixerModule {
       item.el.on("click", () => {
         this.focusedPane = "chain";
         this.chainIndex = idx;
-        if (item.type === "plugin") this._openPluginEditor();
+        if (item.type === "monitor") {
+          // Only update the focus
+        } else if (item.type === "plugin") this._openPluginEditor();
         else if (item.type === "add")
           this._applyAndSaveChain([
             ...(activeState.rawConfig || []),
@@ -499,6 +502,14 @@ export class MixerModule {
           { path: customInput.getValue().trim(), params: {} },
         ]);
     });
+  }
+
+  _toggleWetOnlyMonitor() {
+    if (!this.wetOnlyToggle) return;
+    const next = !this.state.micMonitorWetOnly;
+    this.state.micMonitorWetOnly = next;
+    this.wetOnlyToggle.setChecked(next);
+    this.Forte.setMicMonitorWetOnly?.(next);
   }
 
   /**
@@ -1009,8 +1020,12 @@ export class MixerModule {
         }
         break;
       case "Enter":
+      case " ":
         if (this.focusedPane === "chain" && currentChainItem) {
-          if (currentChainItem.type === "plugin") this._openPluginEditor();
+          if (currentChainItem.type === "monitor") {
+            this._toggleWetOnlyMonitor();
+          } else if (currentChainItem.type === "plugin")
+            this._openPluginEditor();
           else if (currentChainItem.type === "add")
             this._applyAndSaveChain([
               ...(activeState.rawConfig || []),
