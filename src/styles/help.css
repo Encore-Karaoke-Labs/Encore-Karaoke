@@ -81,10 +81,14 @@
   margin: 0;
 }
 
-.help-header-controls {
+.help-footer {
+  flex-shrink: 0;
   display: flex;
+  justify-content: center;
   align-items: center;
-  gap: 1.25rem;
+  padding: 1rem 3rem 1.5rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(0, 0, 0, 0.6);
 }
 
 .help-hint-badge {
