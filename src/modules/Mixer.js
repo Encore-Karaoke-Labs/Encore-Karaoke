@@ -58,13 +58,6 @@ export class MixerModule {
       .appendTo(this.contentWrapper);
     new Html("h1").text("ENCORE AUDIO MIXER").appendTo(header);
 
-    new Html("p")
-      .text(
-        "Navigate: Arrows | Switch Panels: Tab | Switch Channel: Shift+Tab | Select/Expand: Enter | Reorder: Shift+Up/Down | Remove: Backspace | Close: ESC",
-      )
-      .styleJs({ color: "#89cff0", fontWeight: "600", fontSize: "1rem" })
-      .appendTo(header);
-
     const main = new Html("div")
       .classOn("mixer-layout")
       .appendTo(this.contentWrapper);
@@ -78,6 +71,15 @@ export class MixerModule {
     this.pluginSection = new Html("div")
       .classOn("mixer-plugin-section")
       .appendTo(main);
+
+    const footer = new Html("div")
+      .classOn("mixer-footer")
+      .appendTo(this.contentWrapper);
+    new Html("p")
+      .text(
+        "Navigate: Arrows | Switch Panels: Tab | Switch Channel: Shift+Tab | Select: Enter | Reorder: Shift+Up/Down | Remove: Backspace | Close: ESC",
+      )
+      .appendTo(footer);
 
     let startedOnBackdrop = false;
     this.modal.on("mousedown", (e) => {
