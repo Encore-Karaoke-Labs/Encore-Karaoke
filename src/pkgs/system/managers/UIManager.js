@@ -149,16 +149,6 @@ export default class UIManager {
 
     new Html("h2").text("ENCORE SYSTEM GUIDE").appendTo(titleGroup);
 
-    const headerControls = new Html("div")
-      .classOn("help-header-controls")
-      .appendTo(headerBar);
-
-    const hintBadge = new Html("div")
-      .classOn("help-hint-badge")
-      .appendTo(headerControls);
-
-    hintBadge.html("<kbd>ESC</kbd> CLOSE");
-
     const bentoGrid = new Html("div")
       .classOn("help-bento-grid")
       .appendTo(dom.helpOverlay);
@@ -323,6 +313,16 @@ export default class UIManager {
       e.stopPropagation();
       openSupportLink();
     });
+
+    const helpFooter = new Html("div")
+      .classOn("help-footer")
+      .appendTo(dom.helpOverlay);
+
+    const hintBadge = new Html("div")
+      .classOn("help-hint-badge")
+      .appendTo(helpFooter);
+
+    hintBadge.html("<kbd>ESC</kbd> CLOSE");
   }
 
   toggleHelpOverlay(visible) {
@@ -1102,18 +1102,6 @@ export default class UIManager {
         color: "#89cff0",
       })
       .appendTo(recHeaderText);
-    new Html("p")
-      .text(
-        "Navigate: Arrows | Play: Enter | Search: / | Delete: Del | View: G | Close: ESC",
-      )
-      .styleJs({
-        margin: "0.25rem 0 0 0",
-        color: "#89cff0",
-        fontWeight: "600",
-        fontSize: "1rem",
-        opacity: "0.6",
-      })
-      .appendTo(recHeaderText);
     const recToolbar = new Html("div")
       .classOn("rec-toolbar")
       .appendTo(recContent);
@@ -1171,6 +1159,15 @@ export default class UIManager {
     dom.recordingsList = new Html("div")
       .classOn("recordings-list")
       .appendTo(recContent);
+
+    const recFooter = new Html("div")
+      .classOn("recordings-footer")
+      .appendTo(recContent);
+    new Html("p")
+      .text(
+        "Navigate: Arrows | Play: Enter | Search: / | Delete: Del | View: G | Close: ESC",
+      )
+      .appendTo(recFooter);
 
     // Delete Prompt
     dom.recDeleteOverlay = new Html("div")
