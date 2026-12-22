@@ -690,6 +690,15 @@ export default class InputManager {
       return;
     }
 
+    const isSearchOverlayOpen =
+      state.isSearchOverlayVisible || state.mode === "yt-search";
+    if (isSearchOverlayOpen && e.key === "Tab") {
+      e.preventDefault();
+      this.ctx.root.ui.cycleSearchFormatFilter(e.shiftKey ? -1 : 1);
+      if (state.mode !== "player") this.playNavSfx("nav");
+      return;
+    }
+
     if (isSearchInputFocused) {
       if (e.key === "Backspace" && !dom.searchInput.getValue()) {
         e.preventDefault();
@@ -1192,6 +1201,26 @@ export default class InputManager {
   /**
    * Action executing commits to text blocks or selections, transitioning to play.
    */
+  /**
+   * Converts a row from the Search list into a playable song object.
+   *
+   * @param {Object|null} res - Local library song or YouTube search result.
+   * @returns {Object|null}
+   */
+  _resolveSearchResultSong(res) {
+    if (!res) return null;
+    if (res.type === "youtube") {
+      return {
+        title: res.title,
+        artist: res.channelTitle,
+        path: `yt://${res.id}`,
+        durationText: res.length?.simpleText,
+        isLive: res.isLive,
+      };
+    }
+    return { ...res };
+  }
+
   handleEnter() {
     const state = this.ctx.state;
     const dom = this.ctx.dom;
@@ -1201,24 +1230,14 @@ export default class InputManager {
     const isSearchActive =
       state.isSearchOverlayVisible ||
       state.mode === "yt-search" ||
-      isInputFocused ||
-      (dom.searchWindow.elm.classList.contains("has-results") &&
-        state.highlightedSearchIndex !== -1);
+      isInputFocused;
 
     if (state.mode === "menu") {
       if (isSearchActive) {
         if (state.highlightedSearchIndex !== -1) {
-          const res = state.searchResults[state.highlightedSearchIndex];
-          const song =
-            res.type === "local"
-              ? { ...res }
-              : {
-                  title: res.title,
-                  artist: res.channelTitle,
-                  path: `yt://${res.id}`,
-                  durationText: res.length?.simpleText,
-                  isLive: res.isLive,
-                };
+          const res = root.ui.getSearchResultAt(state.highlightedSearchIndex);
+          const song = this._resolveSearchResultSong(res);
+          if (!song) return;
 
           state.songNumber = "";
           state.highlightedIndex = -1;
@@ -1227,7 +1246,8 @@ export default class InputManager {
           dom.searchInput.elm.value = "";
           state.searchResults = [];
 
-          root.ui.renderSearchResults();
+          root.library.cancelPendingSearch?.();
+          root.ui.renderSearchResults(true);
           if (state.isSearchOverlayVisible) root.ui.toggleSearchOverlay(false);
           if (state.mode === "yt-search") root.ui.setMode("menu");
 
@@ -1286,17 +1306,9 @@ export default class InputManager {
     } else if (state.mode === "player") {
       if (isSearchActive) {
         if (state.highlightedSearchIndex !== -1) {
-          const res = state.searchResults[state.highlightedSearchIndex];
-          const song =
-            res.type === "local"
-              ? { ...res }
-              : {
-                  title: res.title,
-                  artist: res.channelTitle,
-                  path: `yt://${res.id}`,
-                  durationText: res.length?.simpleText,
-                  isLive: res.isLive,
-                };
+          const res = root.ui.getSearchResultAt(state.highlightedSearchIndex);
+          const song = this._resolveSearchResultSong(res);
+          if (!song) return;
 
           if (
             state.isSessionActive ||
@@ -1311,7 +1323,8 @@ export default class InputManager {
           state.highlightedSearchIndex = -1;
           dom.searchInput.elm.value = "";
           state.searchResults = [];
-          root.ui.renderSearchResults();
+          root.library.cancelPendingSearch?.();
+          root.ui.renderSearchResults(true);
           root.ui.toggleSearchOverlay(false);
         }
         return;
@@ -1334,22 +1347,15 @@ export default class InputManager {
       state.mode === "yt-search" &&
       state.highlightedSearchIndex !== -1
     ) {
-      const res = state.searchResults[state.highlightedSearchIndex];
-      const song =
-        res.type === "local"
-          ? { ...res }
-          : {
-              title: res.title,
-              artist: res.channelTitle,
-              path: `yt://${res.id}`,
-              durationText: res.length?.simpleText,
-              isLive: res.isLive,
-            };
+      const res = root.ui.getSearchResultAt(state.highlightedSearchIndex);
+      const song = this._resolveSearchResultSong(res);
+      if (!song) return;
 
       state.highlightedSearchIndex = -1;
       dom.searchInput.elm.value = "";
       state.searchResults = [];
-      root.ui.renderSearchResults();
+      root.library.cancelPendingSearch?.();
+      root.ui.renderSearchResults(true);
 
       if (state.isSessionActive || root.retail?.authorizeAndConsume("HOST")) {
         root.playback.requestSong(song);
@@ -1375,14 +1381,14 @@ export default class InputManager {
     }
 
     const isInputFocused = document.activeElement === dom.searchInput.elm;
-    const hasResults = dom.searchWindow.elm.classList.contains("has-results");
 
-    if (isInputFocused || hasResults || state.mode === "yt-search") {
+    if (isInputFocused || state.mode === "yt-search") {
+      this.ctx.root.library.cancelPendingSearch?.();
       dom.searchInput.elm.blur();
       state.highlightedSearchIndex = -1;
       state.searchResults = [];
       dom.searchInput.elm.value = "";
-      ui.renderSearchResults();
+      ui.renderSearchResults(true);
       if (state.mode === "yt-search") {
         ui.setMode("menu");
       }
@@ -1433,14 +1439,14 @@ export default class InputManager {
     const isSearchActive =
       state.mode === "yt-search" ||
       state.isSearchOverlayVisible ||
-      isInputFocused ||
-      dom.searchWindow.elm.classList.contains("has-results");
+      isInputFocused;
 
     if (isSearchActive) {
       const change = dir === "down" ? 1 : -1;
+      const resultCount = this.ctx.root.ui.getSearchResultCount?.() ?? 0;
       let sfxToPlay = "nav";
       if (isInputFocused) {
-        if (change > 0 && state.searchResults.length > 0) {
+        if (change > 0 && resultCount > 0) {
           dom.searchInput.elm.blur();
           state.highlightedSearchIndex = 0;
         } else {
@@ -1454,10 +1460,7 @@ export default class InputManager {
           const prevIdx = state.highlightedSearchIndex;
           state.highlightedSearchIndex = Math.max(
             0,
-            Math.min(
-              state.searchResults.length - 1,
-              state.highlightedSearchIndex + change,
-            ),
+            Math.min(resultCount - 1, state.highlightedSearchIndex + change),
           );
           if (prevIdx === state.highlightedSearchIndex) {
             sfxToPlay = "out_of_bounds";
