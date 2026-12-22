@@ -1,5 +1,6 @@
 import {
   ActionButton,
+  Button,
   FormatBadge,
   IconButton,
   KeybindRow,
@@ -12,6 +13,7 @@ import Html from "../../../libs/html.js";
 import NetworkingUtility from "../../../libs/networkingUtility.js";
 import { isEmbedded } from "../../../libs/platformHints.js";
 import { findSongByCode } from "../../../libs/songLookup.js";
+import { FORMAT_FILTERS } from "./LibraryManager.js";
 import { COLOR_PALETTES } from "./LyricsEngine.js";
 
 const LYRIC_ROLES = [
@@ -38,7 +40,13 @@ export default class UIManager {
     this.ctx = context;
 
     this.ITEM_HEIGHT = 44;
+    this.SEARCH_ROW_HEIGHT = 64;
     this.visibleItemsMap = new Map();
+    this.searchVisibleItems = new Map();
+    this._searchViewList = [];
+    this._searchLastKey = null;
+    this._searchScrollRafId = null;
+    this.searchFormatChips = [];
     this.bumperImages = [];
     this.currentBumperIndex = 0;
     this.bumperInterval = null;
@@ -165,6 +173,7 @@ export default class UIManager {
           { key: "ENTER", desc: "Play or reserve highlighted song" },
           { key: "BACKSPACE", desc: "Delete entered digit / clear input" },
           { key: "Y", desc: "Open song & YouTube search" },
+          { key: "TAB", desc: "Cycle search format filter" },
           { key: "Q", desc: "Open Reservations menu" },
           { key: "CTRL + ▲ / ▼", desc: "Move song in Reservations menu" },
         ],
@@ -412,12 +421,17 @@ export default class UIManager {
       .classOn("queue-window")
       .appendTo(dom.queueUi);
     const queueHeader = new Html("div")
-      .classOn("queue-header")
+      .classOn("queue-header", "res-header")
       .appendTo(dom.queueWindow);
-    new Html("div")
-      .classOn("queue-header-title")
-      .text("RESERVATION QUEUE")
+    new Html("ion-icon")
+      .classOn("res-header-icon")
+      .attr({ name: "list" })
       .appendTo(queueHeader);
+    new Html("div")
+      .classOn("queue-header-title", "res-header-title")
+      .text("Res List")
+      .appendTo(queueHeader);
+    new Html("div").classOn("res-header-spacer").appendTo(queueHeader);
     new IconButton({
       icon: "close",
       className: "queue-close-btn",
@@ -428,6 +442,23 @@ export default class UIManager {
     dom.queueList = new Html("div")
       .classOn("queue-list-container")
       .appendTo(dom.queueWindow);
+
+    const queueFooter = new Html("div")
+      .classOn("queue-footer", "res-footer")
+      .appendTo(dom.queueWindow);
+    dom.queuePageCounter = new Html("div")
+      .classOn("queue-page-counter")
+      .text("000/000")
+      .appendTo(queueFooter);
+    new Html("div").classOn("res-footer-spacer").appendTo(queueFooter);
+    const queueHints = new Html("div")
+      .classOn("res-footer-hints")
+      .appendTo(queueFooter);
+    this.buildResHints(queueHints, [
+      { key: "CTRL + ▲ ▼", label: "Move" },
+      { key: "DEL", label: "Remove" },
+      { key: "ESC", label: "Close" },
+    ]);
 
     // Shared Top Container & Indicators
     dom.topBarContainer = new Html("div")
@@ -570,35 +601,81 @@ export default class UIManager {
     dom.searchWindow = new Html("div")
       .classOn("search-window")
       .appendTo(dom.searchUi);
-    dom.searchBarContainer = new Html("div")
-      .classOn("search-bar-container")
+
+    dom.searchHeader = new Html("div")
+      .classOn("search-header", "res-header")
       .appendTo(dom.searchWindow);
+    new Html("ion-icon")
+      .classOn("res-header-icon")
+      .attr({ name: "search" })
+      .appendTo(dom.searchHeader);
+    new Html("div")
+      .classOn("search-header-title", "res-header-title")
+      .text("Search")
+      .appendTo(dom.searchHeader);
+
+    dom.searchInput = new Html("input")
+      .classOn("search-input")
+      .attr({
+        type: "text",
+        placeholder: "Type a title, artist or song code...",
+        "aria-label": "Search songs",
+        autocomplete: "off",
+        spellcheck: "false",
+      })
+      .appendTo(dom.searchHeader);
+
+    dom.searchFormatFilters = new Html("div")
+      .classOn("search-format-filters")
+      .appendTo(dom.searchHeader);
+    this.buildSearchFormatChips();
 
     dom.searchCloseBtn = new IconButton({
       icon: "close",
-      className: ["search-icon-btn", "close-btn"],
+      className: "search-close-btn",
       ariaLabel: "Close search",
       onClick: () => {
         this.ctx.root.input.handleEscape();
       },
-    }).appendTo(dom.searchBarContainer);
-    dom.searchInput = new Html("input")
-      .classOn("search-input")
-      .attr({ type: "text", placeholder: "Type here to search..." })
-      .appendTo(dom.searchBarContainer);
-
-    dom.searchSubmitBtn = new IconButton({
-      icon: "search",
-      className: ["search-icon-btn", "submit-btn"],
-      ariaLabel: "Submit search",
-      onClick: () => {
-        this.ctx.root.library.performSearch(dom.searchInput.getValue());
-      },
-    }).appendTo(dom.searchBarContainer);
+    }).appendTo(dom.searchHeader);
 
     dom.searchResultsContainer = new Html("div")
       .classOn("search-results-container")
       .appendTo(dom.searchWindow);
+    dom.searchResultsInner = new Html("div")
+      .classOn("search-results-inner")
+      .appendTo(dom.searchResultsContainer);
+
+    dom.searchResultsContainer.on("scroll", () => {
+      if (this._searchScrollRafId) return;
+      this._searchScrollRafId = requestAnimationFrame(() => {
+        this._searchScrollRafId = null;
+        this.renderSearchWindow();
+      });
+    });
+
+    const searchFooter = new Html("div")
+      .classOn("search-footer", "res-footer")
+      .appendTo(dom.searchWindow);
+    new Html("div").classOn("res-footer-spacer").appendTo(searchFooter);
+    const searchHints = new Html("div")
+      .classOn("res-footer-hints")
+      .appendTo(searchFooter);
+    this.buildResHints(searchHints, [
+      { key: "▲ ▼", label: "Move" },
+      { key: "TAB", label: "Format" },
+      { key: "ENTER", label: "Start / Reserve" },
+      { key: "ESC", label: "Delete text / Close" },
+    ]);
+
+    dom.searchInput.on("input", () => {
+      const value = dom.searchInput.getValue();
+      if (!value.trim()) {
+        this.ctx.root.library.performSearch("");
+      } else {
+        this.ctx.root.library.scheduleSearch(value);
+      }
+    });
 
     dom.searchInput.on("keydown", (e) => {
       if (e.key === "Enter") {
@@ -1161,13 +1238,20 @@ export default class UIManager {
       .appendTo(recContent);
 
     const recFooter = new Html("div")
-      .classOn("recordings-footer")
+      .classOn("recordings-footer", "res-footer")
       .appendTo(recContent);
-    new Html("p")
-      .text(
-        "Navigate: Arrows | Play: Enter | Search: / | Delete: Del | View: G | Close: ESC",
-      )
+    new Html("div").classOn("res-footer-spacer").appendTo(recFooter);
+    const recHints = new Html("div")
+      .classOn("res-footer-hints")
       .appendTo(recFooter);
+    this.buildResHints(recHints, [
+      { key: "▲ ▼", label: "Move" },
+      { key: "ENTER", label: "Play" },
+      { key: "/", label: "Search" },
+      { key: "DEL", label: "Delete" },
+      { key: "G", label: "View" },
+      { key: "ESC", label: "Close" },
+    ]);
 
     // Delete Prompt
     dom.recDeleteOverlay = new Html("div")
@@ -1666,6 +1750,10 @@ export default class UIManager {
     if (state.isSearchOverlayVisible) this.toggleSearchOverlay(false);
     if (state.isQueueOverlayVisible) this.toggleQueueOverlay(false);
 
+    if (newMode !== "yt-search") {
+      this.ctx.root.library.cancelPendingSearch?.();
+    }
+
     if (
       newMode !== "yt-search" &&
       this.ctx.root.library.ytSearchAbortController
@@ -1679,6 +1767,7 @@ export default class UIManager {
       this.ctx.modules.infoBar.hideBar();
       this.ctx.root.setup.open();
     } else if (newMode === "menu") {
+      state.songsPlayedInSession = 0;
       window.obs?.triggerState?.("idle");
       if (this._menuExitTimer) {
         clearTimeout(this._menuExitTimer);
@@ -1710,6 +1799,7 @@ export default class UIManager {
       if (state.currentSongIsMultiplexed)
         this.ctx.services.Forte.togglePianoRollVisibility(false);
       if (state.numberEntryInInfoBar) this.ctx.modules.infoBar.hideBar();
+      this.renderSearchResults(true);
       dom.searchInput.elm.focus();
       dom.searchInput.elm.select();
     }
@@ -1936,6 +2026,89 @@ export default class UIManager {
     }
   }
 
+  /**
+   * Builds a footer hint row (key + label) shared by the Search and
+   * Reservation Queue panels.
+   *
+   * @param {Html} container
+   * @param {{key: string, label: string}[]} hints
+   */
+  buildResHints(container, hints) {
+    for (const { key, label } of hints) {
+      const hint = new Html("span").classOn("res-hint").appendTo(container);
+      new Html("kbd").text(key).appendTo(hint);
+      new Html("span").classOn("res-hint-label").text(label).appendTo(hint);
+    }
+  }
+
+  buildSearchFormatChips() {
+    const dom = this.ctx.dom;
+    this.searchFormatChips = [];
+
+    const addChip = ({ label, name, color = null, value }) => {
+      const chip = new Button({
+        label,
+        className: "search-filter-chip",
+        title: name,
+        ariaLabel: `Filter by ${name}`,
+        onClick: () => this.setSearchFormatFilter(value),
+      });
+      if (color) {
+        new Html("span")
+          .classOn("search-filter-dot")
+          .styleJs({ backgroundColor: color })
+          .prependTo(chip);
+      }
+      chip.appendTo(dom.searchFormatFilters);
+      this.searchFormatChips.push({ chip, value, label, color });
+    };
+
+    addChip({ label: "ALL", name: "All formats", value: null });
+    FORMAT_FILTERS.forEach(({ label, name, color }) => {
+      addChip({ label, name, color, value: label });
+    });
+
+    this.updateSearchFormatChips();
+  }
+
+  /**
+   * Applies and renders a search format filter.
+   *
+   * @param {string|null} value - Format label, or null for all formats.
+   */
+  setSearchFormatFilter(value) {
+    const state = this.ctx.state;
+    state.searchFormatFilter = value;
+    state.highlightedSearchIndex = -1;
+    this.updateSearchFormatChips();
+    this.renderSearchResults(true);
+    this.ctx.dom.searchInput?.elm?.focus();
+  }
+
+  /**
+   * Moves the Search format filter forward or backward, wrapping around.
+   * Used by the Tab / Shift+Tab keyboard shortcut.
+   *
+   * @param {number} [direction=1] - 1 for next, -1 for previous.
+   */
+  cycleSearchFormatFilter(direction = 1) {
+    const values = [null, ...FORMAT_FILTERS.map(({ label }) => label)];
+    const current = this.ctx.state.searchFormatFilter ?? null;
+    const index = values.indexOf(current);
+    const nextIndex =
+      (index + (direction < 0 ? -1 : 1) + values.length) % values.length;
+    this.setSearchFormatFilter(values[nextIndex]);
+  }
+
+  updateSearchFormatChips() {
+    const active = this.ctx.state.searchFormatFilter ?? null;
+    (this.searchFormatChips || []).forEach(({ chip, value }) => {
+      const isActive = value === active;
+      chip[isActive ? "classOn" : "classOff"]("active");
+      chip.attr({ "aria-pressed": isActive ? "true" : "false" });
+    });
+  }
+
   toggleQueueOverlay(visible) {
     const state = this.ctx.state;
     const wrapper = this.ctx.wrapper;
@@ -1949,6 +2122,7 @@ export default class UIManager {
       wrapper.classOn("queue-overlay-active");
       state.highlightedQueueIndex = -1;
       state.isQueueDeleteHighlighted = false;
+      this.ctx.dom.queueList.elm.scrollTop = 0;
       this.renderQueue();
     } else {
       wrapper.classOff("queue-overlay-active");
@@ -1967,17 +2141,21 @@ export default class UIManager {
       : state.reservationQueue;
 
     if (queue.length === 0) {
-      dom.queueList.text("No songs in the reservation queue.");
+      new Html("div")
+        .classOn("res-empty")
+        .text("No songs in the reservation queue.")
+        .appendTo(dom.queueList);
       state.highlightedQueueIndex = -1;
+      this.updateQueueFooter();
       return;
     }
 
     queue.forEach((song, idx) => {
-      const fmt = this.ctx.root.library.getFormatInfo(song);
+      const formats = this.ctx.root.library.getFormatInfos(song);
 
       new QueueListItem({
         song,
-        format: fmt,
+        formats,
         index: idx,
         total: queue.length,
         showActions: !state.isSessionActive,
@@ -2030,7 +2208,28 @@ export default class UIManager {
     return result;
   }
 
+  updateQueueFooter() {
+    const state = this.ctx.state;
+    const dom = this.ctx.dom;
+    if (!dom.queuePageCounter) return;
+
+    const sessionState = this.ctx.services.SessionsSvc?.state;
+    const isSession = Boolean(state.isSessionActive && sessionState);
+    const queue = isSession
+      ? sessionState.queue || []
+      : state.reservationQueue || [];
+    const played = isSession
+      ? Number(sessionState.songsPlayed) || 0
+      : Number(state.songsPlayedInSession) || 0;
+    const total = played + queue.length;
+
+    dom.queuePageCounter.text(
+      `${String(played).padStart(3, "0")}/${String(total).padStart(3, "0")}`,
+    );
+  }
+
   updateQueueHighlight() {
+    this.updateQueueFooter();
     this.ctx.dom.queueList.qsa(".queue-result-item").forEach((item, idx) => {
       const isHighlighted = idx === this.ctx.state.highlightedQueueIndex;
       item[isHighlighted ? "classOn" : "classOff"]("highlighted");
@@ -2064,13 +2263,11 @@ export default class UIManager {
       if (state.mode === "player") wrapper.classOn("in-game-search-active");
 
       state.highlightedSearchIndex = -1;
-      if (state.searchResults.length > 0) {
-        dom.searchWindow.classOn("has-results");
-        this.updateSearchHighlight();
-      }
+      this.renderSearchResults(true);
       dom.searchInput.elm.focus();
       dom.searchInput.elm.select();
     } else {
+      this.ctx.root.library.cancelPendingSearch?.();
       state.highlightedSearchIndex = -1;
       wrapper.classOff("search-overlay-active", "in-game-search-active");
       dom.searchWindow.classOff("has-results");
@@ -2079,18 +2276,72 @@ export default class UIManager {
     }
   }
 
-  renderSearchResults() {
+  /**
+   * Returns the number of rows currently shown in the Search list.
+   * @returns {number}
+   */
+  getSearchResultCount() {
+    return this._searchViewList ? this._searchViewList.length : 0;
+  }
+
+  /**
+   * Returns the row object at the given index of the current Search list.
+   * @param {number} index
+   * @returns {Object|null}
+   */
+  getSearchResultAt(index) {
+    return this._searchViewList?.[index] ?? null;
+  }
+
+  renderSearchResults(resetScroll = false) {
     const state = this.ctx.state;
     const dom = this.ctx.dom;
-    const prevHighlight = state.highlightedSearchIndex;
+    if (!dom.searchResultsContainer || !dom.searchResultsInner) return;
+
+    const query = (dom.searchInput?.getValue() || "").trim();
+    const base = query ? state.searchResults || [] : state.songList || [];
+    const formatFilter = state.searchFormatFilter || null;
+    const list = formatFilter
+      ? base.filter((song) =>
+          this.ctx.root.library
+            .getFormatInfos(song)
+            .some((format) => format.label === formatFilter),
+        )
+      : base;
+
+    const renderKey = `${query}\u0000${formatFilter ?? ""}`;
+    const keyChanged = renderKey !== this._searchLastKey;
+    this._searchLastKey = renderKey;
+
+    this._searchViewList = list;
+    this.searchVisibleItems = new Map();
 
     dom.searchResultsContainer.clear();
-    state.highlightedSearchIndex = prevHighlight;
+    dom.searchResultsInner = new Html("div")
+      .classOn("search-results-inner")
+      .styleJs({
+        position: "relative",
+        width: "100%",
+        height: `${list.length * this.SEARCH_ROW_HEIGHT}px`,
+      })
+      .appendTo(dom.searchResultsContainer);
 
-    if (!state.searchResults.length) {
-      dom.searchResultsContainer.text(
-        state.isSearching ? "Searching..." : "No results found.",
-      );
+    if (resetScroll || keyChanged) {
+      dom.searchResultsContainer.elm.scrollTop = 0;
+    }
+
+    if (!list.length) {
+      const message = state.isSearching
+        ? "Searching..."
+        : query
+          ? "No results found."
+          : formatFilter
+            ? "No songs in this format."
+            : "No songs found.";
+      new Html("div")
+        .classOn("res-empty")
+        .text(message)
+        .appendTo(dom.searchResultsContainer);
       dom.searchWindow.classOff("has-results");
       state.highlightedSearchIndex = -1;
       return;
@@ -2098,35 +2349,84 @@ export default class UIManager {
 
     dom.searchWindow.classOn("has-results");
 
-    state.searchResults.forEach((res, idx) => {
-      const fmt = this.ctx.root.library.getFormatInfo(res);
-
-      new SearchResultItem({
-        result: res,
-        format: fmt,
-        highlighted: idx === state.highlightedSearchIndex,
-        onClick: () => {
-          state.highlightedSearchIndex = idx;
-          this.ctx.root.input.handleEnter();
-        },
-      }).appendTo(dom.searchResultsContainer);
-    });
-
-    if (state.highlightedSearchIndex >= state.searchResults.length)
+    if (state.highlightedSearchIndex >= list.length) {
       state.highlightedSearchIndex = -1;
+    }
+
+    this.renderSearchWindow();
     this.updateSearchHighlight();
   }
 
-  updateSearchHighlight() {
-    this.ctx.dom.searchResultsContainer
-      .qsa(".search-result-item")
-      .forEach((item, idx) => {
-        item[
-          idx === this.ctx.state.highlightedSearchIndex ? "classOn" : "classOff"
-        ]("highlighted");
-        if (idx === this.ctx.state.highlightedSearchIndex)
-          item.elm.scrollIntoView({ block: "nearest" });
+  /**
+   * Renders only the visible rows of the Search list.
+   */
+  renderSearchWindow() {
+    const state = this.ctx.state;
+    const dom = this.ctx.dom;
+    const container = dom.searchResultsContainer?.elm;
+    const inner = dom.searchResultsInner?.elm;
+    if (!container || !inner || !this._searchViewList) return;
+
+    const list = this._searchViewList;
+    const rowHeight = this.SEARCH_ROW_HEIGHT;
+    const scrollTop = container.scrollTop;
+    const viewportHeight = container.clientHeight || rowHeight * 10;
+    const startIndex = Math.max(0, Math.floor(scrollTop / rowHeight) - 4);
+    const endIndex = Math.min(
+      list.length - 1,
+      Math.ceil((scrollTop + viewportHeight) / rowHeight) + 4,
+    );
+
+    for (const [index, item] of this.searchVisibleItems.entries()) {
+      if (index < startIndex || index > endIndex) {
+        item.cleanup();
+        this.searchVisibleItems.delete(index);
+      }
+    }
+
+    for (let i = startIndex; i <= endIndex; i++) {
+      if (this.searchVisibleItems.has(i)) continue;
+      const res = list[i];
+      const formats = this.ctx.root.library.getFormatInfos(res);
+      const item = new SearchResultItem({
+        result: res,
+        formats,
+        top: i * rowHeight,
+        height: rowHeight,
+        highlighted: i === state.highlightedSearchIndex,
+        onClick: () => {
+          state.highlightedSearchIndex = i;
+          this.ctx.root.input.handleEnter();
+        },
       });
+      item.appendTo(inner);
+      this.searchVisibleItems.set(i, item);
+    }
+  }
+
+  updateSearchHighlight() {
+    const state = this.ctx.state;
+    const dom = this.ctx.dom;
+    const index = state.highlightedSearchIndex;
+    const list = this._searchViewList || [];
+
+    if (index >= 0 && index < list.length && dom.searchResultsContainer?.elm) {
+      const container = dom.searchResultsContainer.elm;
+      const rowHeight = this.SEARCH_ROW_HEIGHT;
+      const rowTop = index * rowHeight;
+      const rowBottom = rowTop + rowHeight;
+      const viewTop = container.scrollTop;
+      const viewBottom = viewTop + container.clientHeight;
+      if (rowTop < viewTop) container.scrollTop = rowTop;
+      else if (rowBottom > viewBottom)
+        container.scrollTop = rowBottom - container.clientHeight;
+      this.renderSearchWindow();
+    }
+
+    if (!this.searchVisibleItems) return;
+    for (const [i, item] of this.searchVisibleItems.entries()) {
+      item.setHighlighted(i === index);
+    }
   }
 
   buildLyricCustomizerUI() {
