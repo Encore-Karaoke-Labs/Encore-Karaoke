@@ -717,6 +717,8 @@ export default class PlaybackManager {
           !isStandaloneMV,
         );
 
+        await Forte.registerPlaybackMediaElement?.(this.mvPlayer);
+
         this.mvPlayer.onerror = (e) => {
           if (
             !state.currentSongIsYouTube &&
