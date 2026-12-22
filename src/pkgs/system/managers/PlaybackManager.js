@@ -522,6 +522,14 @@ export default class PlaybackManager {
       return;
     }
 
+    if (!state.isSessionActive) {
+      const startedFromMenu = state.mode === "menu" || state.mode === "yt-search";
+      state.songsPlayedInSession = startedFromMenu
+        ? 1
+        : (Number(state.songsPlayedInSession) || 0) + 1;
+      root.ui?.updateQueueFooter?.();
+    }
+
     state.currentSong = song;
     state.isTransitioning = true;
     modules.recorder.setSongInfo(song);

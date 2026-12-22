@@ -92,6 +92,7 @@ class EncoreController {
       isQueueOverlayVisible: false,
       isQueueDeleteHighlighted: false,
       highlightedQueueIndex: -1,
+      songsPlayedInSession: 0,
 
       isScoreFanfareEnabled: config.audioConfig?.enableScoreFanfare ?? true,
       isScoreNarrationEnabled: config.audioConfig?.enableScoreNarration ?? true,
