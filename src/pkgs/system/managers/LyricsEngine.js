@@ -243,6 +243,8 @@ export default class LyricsEngine {
     this.midiLines = null;
     this.currentSongLineIndex = 0;
     this.midiLinePhaseStart = 0;
+    this.midiShowingPreviousLine = false;
+    this.lrcShowingPreviousLine = false;
 
     this.finalLineFadeWindow = null;
     this._finalFadeNotified = false;
@@ -280,6 +282,8 @@ export default class LyricsEngine {
     this._hasBroadcastInitialLyrics = false;
     this.currentSongLineIndex = 0;
     this.midiLinePhaseStart = 0;
+    this.midiShowingPreviousLine = false;
+    this.lrcShowingPreviousLine = false;
 
     this.finalLineFadeWindow = null;
     this._finalFadeNotified = false;
@@ -534,9 +538,11 @@ export default class LyricsEngine {
     const isLastLine =
       this.midiLines.length >= 2 && idx === this.midiLines.length - 1;
     const pairWithPrevious = isLastLine || this.isLineBeforeInterlude(idx);
+    const showPrevious =
+      pairWithPrevious || (this.midiShowingPreviousLine && idx > 0);
     const isTopLine = this.getMidiLinePhase(idx) === 0;
 
-    if (pairWithPrevious) {
+    if (showPrevious) {
       if (isTopLine) {
         this.currentMidiLine1 = this.midiLines[idx] || [];
         this.currentMidiLine2 = this.midiLines[idx - 1] || [];
@@ -550,6 +556,74 @@ export default class LyricsEngine {
     } else {
       this.currentMidiLine2 = this.midiLines[idx] || [];
       this.currentMidiLine1 = this.midiLines[idx + 1] || [];
+    }
+  }
+
+  /**
+   * Returns the fraction of the line's text that is currently highlighted.
+   * @param {Array<Object>} syllables
+   * @param {number} currentTime
+   * @returns {number}
+   */
+  _getLineHighlightProgress(syllables, currentTime) {
+    if (!syllables || syllables.length === 0) return 1;
+
+    let total = 0;
+    let highlighted = 0;
+
+    for (const syllable of syllables) {
+      if (syllable.isHidden) continue;
+      const width = Number(syllable.origW ?? syllable.blockWidth);
+      const weight = width > 0 ? width : 1;
+      total += weight;
+
+      const start = Number(syllable.absoluteTime);
+      const end = Number(syllable.endTime);
+      let progress = 0;
+
+      if (Number.isFinite(start) && Number.isFinite(end) && end > start) {
+        progress = Math.min(
+          1,
+          Math.max(0, (currentTime - start) / (end - start)),
+        );
+      } else if (Number.isFinite(end) && currentTime >= end) {
+        progress = 1;
+      }
+
+      highlighted += weight * progress;
+    }
+
+    return total > 0 ? highlighted / total : 1;
+  }
+
+  /**
+   * Rebuilds the pair of LRC lines for the current line index.
+   * @param {boolean} [showPrevious=false]
+   */
+  _updateLrcLinePair(showPrevious = false) {
+    if (!this.parsedLrc || this.parsedLrc.length === 0) return;
+    const idx = this.currentLrcIndex;
+    if (idx < 0 || idx >= this.parsedLrc.length) return;
+
+    const isLastLrcLine =
+      this.parsedLrc.length >= 2 && idx === this.parsedLrc.length - 1;
+    const pairWithPrevious =
+      isLastLrcLine || (showPrevious && this.hasEnhancedLrc && idx > 0);
+
+    if (pairWithPrevious) {
+      if (this.isLrcLine2Active) {
+        this.currentLrcLine1 = this.parsedLrc[idx - 1];
+        this.currentLrcLine2 = this.parsedLrc[idx];
+      } else {
+        this.currentLrcLine1 = this.parsedLrc[idx];
+        this.currentLrcLine2 = this.parsedLrc[idx - 1];
+      }
+    } else if (this.isLrcLine2Active) {
+      this.currentLrcLine2 = this.parsedLrc[idx];
+      this.currentLrcLine1 = this.parsedLrc[idx + 1];
+    } else {
+      this.currentLrcLine1 = this.parsedLrc[idx];
+      this.currentLrcLine2 = this.parsedLrc[idx + 1];
     }
   }
 
@@ -1728,27 +1802,7 @@ export default class LyricsEngine {
         this.currentLrcIndex >= 0 &&
         this.currentLrcIndex < this.parsedLrc.length
       ) {
-        const isLastLrcLine =
-          this.parsedLrc.length >= 2 &&
-          this.currentLrcIndex === this.parsedLrc.length - 1;
-
-        if (isLastLrcLine) {
-          if (this.isLrcLine2Active) {
-            this.currentLrcLine1 = this.parsedLrc[this.currentLrcIndex - 1];
-            this.currentLrcLine2 = this.parsedLrc[this.currentLrcIndex];
-          } else {
-            this.currentLrcLine1 = this.parsedLrc[this.currentLrcIndex];
-            this.currentLrcLine2 = this.parsedLrc[this.currentLrcIndex - 1];
-          }
-        } else {
-          if (this.isLrcLine2Active) {
-            this.currentLrcLine2 = this.parsedLrc[this.currentLrcIndex];
-            this.currentLrcLine1 = this.parsedLrc[this.currentLrcIndex + 1];
-          } else {
-            this.currentLrcLine1 = this.parsedLrc[this.currentLrcIndex];
-            this.currentLrcLine2 = this.parsedLrc[this.currentLrcIndex + 1];
-          }
-        }
+        this._updateLrcLinePair(this.lrcShowingPreviousLine);
       }
     }
 
@@ -2125,10 +2179,13 @@ export default class LyricsEngine {
 
       const isLine1Active = this.getMidiLinePhase() === 0;
       const pairWithPrevious = isLastLine || this.isLineBeforeInterlude();
-      const isLine1Next = !pairWithPrevious && !isLine1Active;
-      const isLine2Next = !pairWithPrevious && isLine1Active;
-      const isLine1Prev = pairWithPrevious && !isLine1Active;
-      const isLine2Prev = pairWithPrevious && isLine1Active;
+      const showPrevious =
+        pairWithPrevious ||
+        (this.midiShowingPreviousLine && this.currentSongLineIndex > 0);
+      const isLine1Next = !showPrevious && !isLine1Active;
+      const isLine2Next = !showPrevious && isLine1Active;
+      const isLine1Prev = showPrevious && !isLine1Active;
+      const isLine2Prev = showPrevious && isLine1Active;
 
       buildLineLayout(this.currentMidiLine1, isLine1Next, isLine1Prev, 0);
       buildLineLayout(this.currentMidiLine2, isLine2Next, isLine2Prev, 1);
@@ -2144,10 +2201,13 @@ export default class LyricsEngine {
       const isLine1Active = !this.isLrcLine2Active && this.currentLrcIndex >= 0;
       const isLine2Active = this.isLrcLine2Active && this.currentLrcIndex >= 0;
 
-      const isLine1Next = !isLastLrcLine && !isLine1Active;
-      const isLine2Next = !isLastLrcLine && !isLine2Active;
-      const isLine1Prev = isLastLrcLine && !isLine1Active;
-      const isLine2Prev = isLastLrcLine && isLine1Active;
+      const showPrevious =
+        isLastLrcLine ||
+        (this.lrcShowingPreviousLine && this.currentLrcIndex > 0);
+      const isLine1Next = !showPrevious && !isLastLrcLine && !isLine1Active;
+      const isLine2Next = !showPrevious && !isLastLrcLine && !isLine2Active;
+      const isLine1Prev = showPrevious && !isLine1Active;
+      const isLine2Prev = showPrevious && isLine2Active;
 
       buildLineLayout(
         this.currentLrcLine1?.syllables || [],
@@ -2571,6 +2631,50 @@ export default class LyricsEngine {
     const fontScale = this.ctx.state.lyricFontSizeScale ?? 1.0;
     const mainFontSize = Math.floor(logicalWidth * 0.045 * fontScale);
 
+    const isMidiMode = Boolean(this.midiLines && this.midiLines.length > 0);
+    const isLrcMode =
+      !isMidiMode && this.parsedLrc && this.parsedLrc.length > 0;
+    const isEnhancedLrcMode = isLrcMode && this.hasEnhancedLrc;
+
+    let baseTime = this.currentMediaTime || 0;
+    if (this.lastMediaTimeUpdate) {
+      const diff = (performance.now() - this.lastMediaTimeUpdate) / 1000;
+      if (diff < 0.1) {
+        baseTime += diff;
+      }
+    }
+
+    const LYRICS_SYNC_OFFSET = 0.08;
+    const currentTime = baseTime + LYRICS_SYNC_OFFSET;
+
+    if (this.renderableLines) {
+      if (isMidiMode && this.midiShowingPreviousLine) {
+        const currentLine = this.midiLines?.[this.currentSongLineIndex];
+        if (this._getLineHighlightProgress(currentLine, currentTime) >= 0.5) {
+          this.midiShowingPreviousLine = false;
+          this.updateCurrentMidiLinePair();
+          this.triggerLineFade();
+          this.calculateLyricLayout();
+          this.broadcastOverlayLyrics();
+        }
+      } else if (isEnhancedLrcMode && this.lrcShowingPreviousLine) {
+        const currentLine = this.isLrcLine2Active
+          ? this.currentLrcLine2
+          : this.currentLrcLine1;
+        if (
+          this._getLineHighlightProgress(currentLine?.syllables, currentTime) >=
+          0.5
+        ) {
+          this.lrcShowingPreviousLine = false;
+          this._updateLrcLinePair(false);
+          this.nextLineFadeStartMs = performance.now();
+          this.nextLineFadeDurationMs = 500;
+          this.calculateLyricLayout();
+          this.broadcastOverlayLyrics();
+        }
+      }
+    }
+
     if (this.requestCanvasCacheUpdate) {
       this.updateCanvasCache();
       this.requestCanvasCacheUpdate = false;
@@ -2580,11 +2684,6 @@ export default class LyricsEngine {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.restore();
-
-    const isMidiMode = Boolean(this.midiLines && this.midiLines.length > 0);
-    const isLrcMode =
-      !isMidiMode && this.parsedLrc && this.parsedLrc.length > 0;
-    const isEnhancedLrcMode = isLrcMode && this.hasEnhancedLrc;
 
     if (isMidiMode || isLrcMode) {
       if (!this.renderableLines) {
@@ -2599,17 +2698,6 @@ export default class LyricsEngine {
             this.nextLineFadeDurationMs,
         );
       }
-
-      let baseTime = this.currentMediaTime || 0;
-      if (this.lastMediaTimeUpdate) {
-        const diff = (performance.now() - this.lastMediaTimeUpdate) / 1000;
-        if (diff < 0.1) {
-          baseTime += diff;
-        }
-      }
-
-      const LYRICS_SYNC_OFFSET = 0.08;
-      const currentTime = baseTime + LYRICS_SYNC_OFFSET;
 
       const firstLineGroupStartTime =
         this.renderableLines.length > 0 &&
@@ -2811,6 +2899,13 @@ export default class LyricsEngine {
 
         if (this.currentSongLineIndex !== newLineIndex) {
           this.currentSongLineIndex = newLineIndex;
+          const isLastLine =
+            this.midiLines.length >= 2 &&
+            newLineIndex === this.midiLines.length - 1;
+          this.midiShowingPreviousLine =
+            newLineIndex > 0 &&
+            !isLastLine &&
+            !this.isLineBeforeInterlude(newLineIndex);
           this.triggerLineFade();
           this.updateCurrentMidiLinePair();
 
@@ -2950,23 +3045,9 @@ export default class LyricsEngine {
             this.parsedLrc.length >= 2 &&
             currentLrcIndex === this.parsedLrc.length - 1;
 
-          if (isLastLrcLine) {
-            if (this.isLrcLine2Active) {
-              this.currentLrcLine1 = this.parsedLrc[currentLrcIndex - 1];
-              this.currentLrcLine2 = this.parsedLrc[currentLrcIndex];
-            } else {
-              this.currentLrcLine1 = this.parsedLrc[currentLrcIndex];
-              this.currentLrcLine2 = this.parsedLrc[currentLrcIndex - 1];
-            }
-          } else {
-            if (this.isLrcLine2Active) {
-              this.currentLrcLine2 = this.parsedLrc[currentLrcIndex];
-              this.currentLrcLine1 = this.parsedLrc[currentLrcIndex + 1];
-            } else {
-              this.currentLrcLine1 = this.parsedLrc[currentLrcIndex];
-              this.currentLrcLine2 = this.parsedLrc[currentLrcIndex + 1];
-            }
-          }
+          this.lrcShowingPreviousLine =
+            this.hasEnhancedLrc && currentLrcIndex > 0 && !isLastLrcLine;
+          this._updateLrcLinePair(this.lrcShowingPreviousLine);
 
           if (currentLrcIndex > 0 && !isLastLrcLine) {
             this.nextLineFadeStartMs = performance.now();
