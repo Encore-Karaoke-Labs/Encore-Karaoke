@@ -2440,19 +2440,26 @@ export default class UIManager {
       .appendTo(dom.lyricCustomizer);
 
     const header = new Html("div")
-      .classOn("lyric-customizer-header")
+      .classOn("lyric-customizer-header", "res-header")
       .appendTo(dom.lyricCustomizerWindow);
 
-    dom.lyricCustomizerTitle = new Html("div")
-      .classOn("lyric-customizer-title")
-      .text("LYRIC DISPLAY SETTINGS")
+    new Html("ion-icon")
+      .classOn("res-header-icon")
+      .attr({ name: "options" })
       .appendTo(header);
 
-    new Html("button")
-      .classOn("lyric-customizer-close")
-      .html('<ion-icon name="close"></ion-icon>')
-      .appendTo(header)
-      .on("click", () => {
+    dom.lyricCustomizerTitle = new Html("div")
+      .classOn("lyric-customizer-title", "res-header-title")
+      .text("Lyric Display Settings")
+      .appendTo(header);
+
+    new Html("div").classOn("res-header-spacer").appendTo(header);
+
+    new IconButton({
+      icon: "close",
+      className: ["lyric-customizer-close", "queue-close-btn"],
+      ariaLabel: "Close lyric display settings",
+      onClick: () => {
         if (
           this.ctx.state.lyricCustomizerView === "fonts" ||
           this.ctx.state.lyricCustomizerView === "colors"
@@ -2462,21 +2469,36 @@ export default class UIManager {
         } else {
           this.toggleLyricCustomizer(false);
         }
-      });
+      },
+    }).appendTo(header);
 
     dom.lyricCustomizerBody = new Html("div")
       .classOn("lyric-customizer-body")
       .appendTo(dom.lyricCustomizerWindow);
 
     const footer = new Html("div")
-      .classOn("lyric-customizer-footer")
+      .classOn("lyric-customizer-footer", "res-footer")
       .appendTo(dom.lyricCustomizerWindow);
 
-    dom.lyricCustomizerFooterText = new Html("p")
-      .html(
-        "▲ / ▼: Select | ◀ / ▶: Adjust | <kbd>L</kbd> / <kbd>ESC</kbd>: Close",
-      )
+    new Html("div").classOn("res-footer-spacer").appendTo(footer);
+
+    dom.lyricCustomizerFooterText = new Html("div")
+      .classOn("res-footer-hints")
       .appendTo(footer);
+
+    this.setLyricCustomizerHints([
+      { key: "▲ ▼", label: "Select" },
+      { key: "◀ ▶", label: "Adjust" },
+      { key: "ENTER", label: "Open" },
+      { key: "L / ESC", label: "Close" },
+    ]);
+  }
+
+  setLyricCustomizerHints(hints) {
+    const container = this.ctx.dom.lyricCustomizerFooterText;
+    if (!container) return;
+    container.clear();
+    this.buildResHints(container, hints);
   }
 
   toggleLyricCustomizer(visible) {
@@ -2519,29 +2541,25 @@ export default class UIManager {
     if (!dom.lyricCustomizerBody) return;
 
     if (state.lyricCustomizerView === "fonts") {
-      if (dom.lyricCustomizerWindow)
-        dom.lyricCustomizerWindow.styleJs({ width: "580px" });
       this.renderLyricFontPicker();
       return;
     }
 
     if (state.lyricCustomizerView === "colors") {
-      if (dom.lyricCustomizerWindow)
-        dom.lyricCustomizerWindow.styleJs({ width: "660px" });
       this.renderLyricColorPicker();
       return;
     }
 
-    if (dom.lyricCustomizerWindow)
-      dom.lyricCustomizerWindow.styleJs({ width: "580px" });
     if (dom.lyricCustomizerTitle)
-      dom.lyricCustomizerTitle.text("LYRIC DISPLAY SETTINGS");
-    if (dom.lyricCustomizerFooterText) {
-      dom.lyricCustomizerFooterText.html(
-        "▲ / ▼: Select | ◀ / ▶: Adjust | ENTER: Open | <kbd>L</kbd> / <kbd>ESC</kbd>: Close",
-      );
-    }
+      dom.lyricCustomizerTitle.text("Lyric Display Settings");
+    this.setLyricCustomizerHints([
+      { key: "▲ ▼", label: "Select" },
+      { key: "◀ ▶", label: "Adjust" },
+      { key: "ENTER", label: "Open" },
+      { key: "L / ESC", label: "Close" },
+    ]);
 
+    const previousScroll = dom.lyricCustomizerBody.elm.scrollTop;
     dom.lyricCustomizerBody.clear();
 
     const currentFont = state.lyricFontFamily || "Radio Canada";
@@ -2681,6 +2699,11 @@ export default class UIManager {
         `);
       }
     });
+
+    dom.lyricCustomizerBody.elm.scrollTop = previousScroll;
+    dom.lyricCustomizerBody.elm
+      .querySelector(".lyric-customizer-item.active")
+      ?.scrollIntoView({ block: "nearest" });
   }
 
   adjustLyricCustomizer(dir) {
@@ -2885,42 +2908,29 @@ export default class UIManager {
     } else if (section === "swatches") {
       const total = COLOR_SWATCHES.length;
       if (key === "ArrowLeft") {
-        if (state.colorSwatchIdx % 2 === 0) {
-          state.colorSection = "roles";
-        } else {
-          state.colorSwatchIdx--;
-        }
-      } else if (key === "ArrowRight") {
-        if (
-          state.colorSwatchIdx % 2 === 0 &&
-          state.colorSwatchIdx + 1 < total
-        ) {
-          state.colorSwatchIdx++;
-        }
+        state.colorSection = "roles";
       } else if (key === "ArrowUp") {
-        if (state.colorSwatchIdx >= 2) {
-          state.colorSwatchIdx -= 2;
+        if (state.colorSwatchIdx > 0) {
+          state.colorSwatchIdx--;
         } else {
           state.colorSection = "roles";
         }
       } else if (key === "ArrowDown") {
-        if (state.colorSwatchIdx + 2 < total) {
-          state.colorSwatchIdx += 2;
-        } else {
-          state.colorSection = "reset";
+        if (state.colorSwatchIdx < total - 1) {
+          state.colorSwatchIdx++;
         }
       } else if (key === "Enter") {
         const chosen = COLOR_SWATCHES[state.colorSwatchIdx];
-        this.applyLyricColor(activeRole.id, chosen.id);
+        if (chosen) this.applyLyricColor(activeRole.id, chosen.id);
         return;
       }
     } else if (section === "reset") {
-      if (key === "ArrowUp") {
+      if (key === "ArrowUp" || key === "ArrowLeft") {
         state.colorSection = "roles";
         state.colorRoleIdx = LYRIC_ROLES.length - 1;
       } else if (key === "ArrowRight") {
         state.colorSection = "swatches";
-        state.colorSwatchIdx = COLOR_SWATCHES.length - 2;
+        state.colorSwatchIdx = COLOR_SWATCHES.length - 1;
       } else if (key === "Enter") {
         this.resetLyricColors();
         return;
@@ -2942,45 +2952,53 @@ export default class UIManager {
       savedColors[activeRole.id] || activeRole.defaultColor;
 
     if (dom.lyricCustomizerTitle) {
-      dom.lyricCustomizerTitle.text("LYRIC COLOR PALETTE");
+      dom.lyricCustomizerTitle.text("Lyric Color Palette");
     }
-    if (dom.lyricCustomizerFooterText) {
-      if (section === "roles") {
-        dom.lyricCustomizerFooterText.html(
-          "▲ / ▼: Role | ▶ / ENTER: Swatches | ESC: Back",
-        );
-      } else if (section === "swatches") {
-        dom.lyricCustomizerFooterText.html(
-          "ARROWS: Select | ENTER: Apply | ESC: Roles",
-        );
-      } else {
-        dom.lyricCustomizerFooterText.html(
-          "ENTER: Restore Defaults | ▲ / ▶: Cancel | ESC: Roles",
-        );
-      }
+    if (section === "roles") {
+      this.setLyricCustomizerHints([
+        { key: "▲ ▼", label: "Role" },
+        { key: "▶ / ENTER", label: "Swatches" },
+        { key: "ESC", label: "Back" },
+      ]);
+    } else if (section === "swatches") {
+      this.setLyricCustomizerHints([
+        { key: "▲ ▼", label: "Select" },
+        { key: "◀", label: "Roles" },
+        { key: "ENTER", label: "Apply" },
+        { key: "ESC", label: "Back" },
+      ]);
+    } else {
+      this.setLyricCustomizerHints([
+        { key: "ENTER", label: "Restore Defaults" },
+        { key: "▲", label: "Roles" },
+        { key: "ESC", label: "Back" },
+      ]);
     }
 
     dom.lyricCustomizerBody.clear();
 
     const layout = new Html("div")
       .styleJs({
-        display: "grid",
-        gridTemplateColumns: "220px 1fr",
+        display: "flex",
         gap: "1rem",
-        height: "425px",
+        height: "min(425px, calc(42vh - 7.5rem))",
+        minHeight: "240px",
+        padding: "0.25rem 1.25rem 0.75rem 1.25rem",
+        boxSizing: "border-box",
       })
       .appendTo(dom.lyricCustomizerBody);
 
     const rolesCol = new Html("div")
       .styleJs({
+        flex: "0 0 260px",
         display: "flex",
         flexDirection: "column",
-        gap: "0.35rem",
-        background: "rgba(0, 0, 0, 0.4)",
-        padding: "0.75rem",
-        borderRadius: "8px",
-        border: "1px solid rgba(255, 255, 255, 0.1)",
+        border: "1px solid rgba(137, 207, 240, 0.25)",
+        borderRadius: "0.5rem",
+        background: "rgba(0, 0, 0, 0.35)",
         boxSizing: "border-box",
+        overflowY: "auto",
+        minHeight: "0",
       })
       .appendTo(layout);
 
@@ -2990,7 +3008,8 @@ export default class UIManager {
         fontWeight: "bold",
         fontSize: "1.05rem",
         letterSpacing: "1px",
-        marginBottom: "0.3rem",
+        padding: "0.5rem 0.9rem",
+        flexShrink: "0",
       })
       .text("SELECT ROLE")
       .appendTo(rolesCol);
@@ -3002,26 +3021,22 @@ export default class UIManager {
       const palette = COLOR_PALETTES[assignedColorKey] || COLOR_PALETTES.white;
 
       const row = new Html("div")
+        .classOn("lyric-color-role")
         .styleJs({
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          padding: "0.5rem 0.75rem",
-          borderRadius: "6px",
+          gap: "0.75rem",
+          padding: "0.65rem 0.9rem",
           boxSizing: "border-box",
           cursor: "pointer",
+          borderBottom: "1px solid rgba(255, 255, 255, 0.07)",
           background: isFocused
-            ? "rgba(137, 207, 240, 0.25)"
+            ? "rgba(137, 207, 240, 0.2)"
             : isCurrentSelectedRole
-              ? "rgba(255, 255, 255, 0.1)"
+              ? "rgba(255, 255, 255, 0.06)"
               : "transparent",
-          border: `2px solid ${
-            isFocused
-              ? "#89cff0"
-              : isCurrentSelectedRole
-                ? "rgba(255, 255, 255, 0.2)"
-                : "transparent"
-          }`,
+          boxShadow: isFocused ? "inset 3px 0 0 #89cff0" : "none",
         })
         .on("click", () => {
           state.colorRoleIdx = idx;
@@ -3035,10 +3050,12 @@ export default class UIManager {
         })
         .appendTo(rolesCol);
 
+      if (isFocused) row.classOn("active");
+
       new Html("span")
         .styleJs({
-          fontWeight: isCurrentSelectedRole ? "bold" : "600",
-          fontSize: "1rem",
+          fontWeight: isCurrentSelectedRole ? "700" : "600",
+          fontSize: "1.15rem",
           color: isFocused ? "#89cff0" : "#ffffff",
         })
         .text(role.label)
@@ -3046,8 +3063,9 @@ export default class UIManager {
 
       new Html("div")
         .styleJs({
-          width: "16px",
-          height: "16px",
+          width: "18px",
+          height: "18px",
+          minWidth: "18px",
           borderRadius: "50%",
           backgroundColor: palette.main,
           border: `2px solid ${palette.stroke}`,
@@ -3058,26 +3076,28 @@ export default class UIManager {
 
     const isResetFocused = section === "reset";
     const resetBtn = new Html("div")
+      .classOn("lyric-color-reset")
       .styleJs({
         marginTop: "auto",
-        padding: "0.6rem",
-        borderRadius: "6px",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
         gap: "0.4rem",
+        padding: "0.65rem 0.9rem",
         fontWeight: "bold",
-        fontSize: "0.95rem",
+        fontSize: "1rem",
         cursor: "pointer",
         flexShrink: "0",
         boxSizing: "border-box",
+        borderTop: "1px solid rgba(255, 255, 255, 0.1)",
         color: isResetFocused ? "#ffffff" : "#ff7777",
-        background: isResetFocused ? "#ff4444" : "rgba(255, 0, 0, 0.15)",
-        border: `2px solid ${isResetFocused ? "#ffffff" : "#ff4444"}`,
-        boxShadow: isResetFocused ? "0 0 12px rgba(255, 68, 68, 0.5)" : "none",
+        background: isResetFocused ? "rgba(255, 68, 68, 0.35)" : "transparent",
+        boxShadow: isResetFocused ? "inset 3px 0 0 #ff5555" : "none",
       })
       .on("click", () => this.resetLyricColors())
       .appendTo(rolesCol);
+
+    if (isResetFocused) resetBtn.classOn("active");
 
     new Html("span")
       .styleJs({ fontSize: "1.1rem", display: "flex", alignItems: "center" })
@@ -3087,14 +3107,16 @@ export default class UIManager {
 
     const rightCol = new Html("div")
       .styleJs({
+        flex: "1 1 auto",
+        minWidth: "0",
         display: "flex",
         flexDirection: "column",
-        gap: "0.6rem",
-        background: "rgba(0, 0, 0, 0.4)",
-        padding: "0.75rem 1rem",
-        borderRadius: "8px",
-        border: "1px solid rgba(255, 255, 255, 0.1)",
+        border: "1px solid rgba(137, 207, 240, 0.25)",
+        borderRadius: "0.5rem",
+        background: "rgba(0, 0, 0, 0.35)",
+        boxSizing: "border-box",
         overflowY: "auto",
+        minHeight: "0",
       })
       .appendTo(layout);
 
@@ -3104,16 +3126,16 @@ export default class UIManager {
         fontWeight: "bold",
         fontSize: "1.05rem",
         letterSpacing: "1px",
+        padding: "0.5rem 0.9rem",
+        flexShrink: "0",
       })
       .text(`PALETTE: ${activeRole.label.toUpperCase()}`)
       .appendTo(rightCol);
 
-    const swatchGrid = new Html("div")
+    const swatchList = new Html("div")
       .styleJs({
-        display: "grid",
-        gridTemplateColumns: "1fr 1fr",
-        gap: "0.5rem",
-        flex: "1",
+        display: "flex",
+        flexDirection: "column",
       })
       .appendTo(rightCol);
 
@@ -3124,30 +3146,26 @@ export default class UIManager {
       const isSelected = swatch.id === selectedColorKey;
 
       const card = new Html("div")
+        .classOn("lyric-color-swatch")
         .styleJs({
           display: "flex",
           alignItems: "center",
-          padding: "0.5rem 0.8rem",
-          borderRadius: "6px",
-          gap: "0.75rem",
+          gap: "0.85rem",
+          padding: "0.65rem 0.9rem",
           boxSizing: "border-box",
           cursor: "pointer",
+          borderBottom: "1px solid rgba(255, 255, 255, 0.07)",
           background: isFocused
-            ? "rgba(255, 255, 255, 0.18)"
+            ? "rgba(137, 207, 240, 0.2)"
             : isSelected
-              ? "rgba(255, 255, 255, 0.08)"
-              : "rgba(0, 0, 0, 0.4)",
-          border: `2px solid ${
-            isFocused
-              ? "#ffd700"
-              : isSelected
-                ? swatch.hex
-                : "rgba(255, 255, 255, 0.08)"
-          }`,
-          boxShadow: isFocused ? "0 0 10px rgba(255, 215, 0, 0.3)" : "none",
+              ? "rgba(255, 255, 255, 0.06)"
+              : "transparent",
+          boxShadow: isFocused ? "inset 3px 0 0 #89cff0" : "none",
         })
         .on("click", () => this.applyLyricColor(activeRole.id, swatch.id))
-        .appendTo(swatchGrid);
+        .appendTo(swatchList);
+
+      if (isFocused) card.classOn("active");
 
       new Html("div")
         .styleJs({
@@ -3165,8 +3183,8 @@ export default class UIManager {
       new Html("div")
         .styleJs({
           flex: "1",
-          fontSize: "1.05rem",
-          fontWeight: isSelected ? "bold" : "600",
+          fontSize: "1.15rem",
+          fontWeight: isSelected ? "700" : "600",
           color: isSelected ? swatch.hex : "#fff",
         })
         .text(swatch.label)
@@ -3184,6 +3202,12 @@ export default class UIManager {
           .appendTo(card);
       }
     });
+
+    dom.lyricCustomizerBody.elm
+      .querySelector(
+        ".lyric-color-role.active, .lyric-color-swatch.active, .lyric-color-reset.active",
+      )
+      ?.scrollIntoView({ block: "nearest" });
   }
 
   renderLyricFontPicker() {
@@ -3193,19 +3217,21 @@ export default class UIManager {
     const ITEM_HEIGHT = 48;
 
     if (dom.lyricCustomizerTitle) {
-      dom.lyricCustomizerTitle.text("SELECT LYRIC FONT");
+      dom.lyricCustomizerTitle.text("Select Lyric Font");
     }
-    if (dom.lyricCustomizerFooterText) {
-      dom.lyricCustomizerFooterText.html(
-        "▲ / ▼: Navigate | ENTER: Select | ESC: Back",
-      );
-    }
+    this.setLyricCustomizerHints([
+      { key: "▲ ▼", label: "Navigate" },
+      { key: "ENTER", label: "Select" },
+      { key: "ESC", label: "Back" },
+    ]);
 
     dom.lyricCustomizerBody.clear();
 
     const listContainer = new Html("div")
       .styleJs({
-        height: "320px",
+        height: "min(320px, calc(42vh - 8rem))",
+        minHeight: "160px",
+        margin: "0 1.25rem",
         overflowY: "auto",
         position: "relative",
         borderRadius: "6px",
