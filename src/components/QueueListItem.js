@@ -4,6 +4,7 @@ import IconButton from "./IconButton.js";
 
 /**
  * A reservation queue row with optional reorder/delete controls.
+ * Laid out like a song table: code, format, title, artist, actions.
  *
  * @example
  * new QueueListItem({
@@ -22,7 +23,8 @@ class QueueListItem extends Html {
   /**
    * @param {Object} options
    * @param {Object} options.song - Song metadata.
-   * @param {{label: string, color: string}} [options.format] - Format descriptor.
+   * @param {{label: string, color: string}} [options.format] - Primary format descriptor.
+   * @param {{label: string, color: string}[]} [options.formats] - All supported formats.
    * @param {number} [options.index] - Zero-based queue position.
    * @param {number} [options.total] - Total items in the queue.
    * @param {boolean} [options.showActions] - Render reorder/delete actions.
@@ -35,6 +37,7 @@ class QueueListItem extends Html {
   constructor({
     song,
     format = null,
+    formats = null,
     index = 0,
     total = 1,
     showActions = true,
@@ -48,28 +51,34 @@ class QueueListItem extends Html {
     this.classOn("queue-result-item");
     if (onClick) this.on("click", onClick);
 
-    const info = new Html("div").classOn("queue-info").appendTo(this);
-    const titleRow = new Html("div").classOn("queue-title").appendTo(info);
-
-    new Html("span")
+    new Html("div")
       .classOn("queue-code")
       .text(song.code ? String(song.code).padStart(6, "0") : "YT")
-      .appendTo(titleRow);
+      .appendTo(this);
 
-    if (format) {
+    const formatCell = new Html("div").classOn("queue-format").appendTo(this);
+    const formatList =
+      Array.isArray(formats) && formats.length
+        ? formats
+        : format
+          ? [format]
+          : [];
+    formatList.forEach((item) => {
       new FormatBadge({
-        label: format.label,
-        color: format.color,
-      }).appendTo(titleRow);
-    }
+        label: item.label,
+        color: item.color,
+      }).appendTo(formatCell);
+    });
 
-    new Html("span")
+    new Html("div")
       .classOn("queue-song-text")
-      .text(song.title)
-      .appendTo(titleRow);
+      .text(song.title || "")
+      .appendTo(this);
 
-    const artistRow = new Html("div").classOn("queue-artist").appendTo(info);
-    new Html("span").text(song.artist).appendTo(artistRow);
+    new Html("div")
+      .classOn("queue-artist")
+      .text(song.artist || "")
+      .appendTo(this);
 
     if (showActions) {
       const actions = new Html("div").classOn("queue-actions").appendTo(this);
