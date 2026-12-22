@@ -1071,6 +1071,18 @@ class EncoreController {
     if (micDevice) await this.services.Forte.setMicDevice(micDevice);
     else await this.services.Forte.setMicDevice("default");
 
+    const outputDevice =
+      this.config.audioConfig?.mix?.instrumental?.outputDevice;
+    const currentOutputDevice =
+      this.services.Forte.getPlaybackState?.()?.currentDeviceId || "default";
+    if (outputDevice && outputDevice !== currentOutputDevice) {
+      const applied =
+        await this.services.Forte.setPlaybackDevice(outputDevice);
+      if (!applied) {
+        await this.services.Forte.setPlaybackDevice("default");
+      }
+    }
+
     const savedMidiDevices = this.config.audioConfig?.midiOutputDevices || [
       this.config.audioConfig?.midiOutputDevice || "internal",
       "none",
