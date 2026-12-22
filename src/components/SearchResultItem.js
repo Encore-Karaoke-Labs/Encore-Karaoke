@@ -3,11 +3,14 @@ import FormatBadge from "./FormatBadge.js";
 
 /**
  * Search result row for both local library songs and YouTube videos.
+ * Rows are laid out like a song table: code (or thumbnail), format, title, artist.
  *
  * @example
  * new SearchResultItem({
  *   result,
- *   format: library.getFormatInfo(result),
+ *   formats: library.getFormatInfos(result),
+ *   top: 0,
+ *   height: 64,
  *   onClick: () => submit(),
  * }).appendTo(resultsContainer);
  */
@@ -15,19 +18,46 @@ class SearchResultItem extends Html {
   /**
    * @param {Object} options
    * @param {Object} options.result - Search result entry.
-   * @param {{label: string, color: string}} [options.format] - Format descriptor.
+   * @param {{label: string, color: string}} [options.format] - Primary format descriptor.
+   * @param {{label: string, color: string}[]} [options.formats] - All supported formats.
    * @param {boolean} [options.highlighted] - Initial highlight state.
+   * @param {number|null} [options.top] - Absolute top offset in pixels.
+   * @param {number|null} [options.height] - Row height in pixels.
    * @param {Function} [options.onClick] - Click handler.
    */
-  constructor({ result, format = null, highlighted = false, onClick = null } = {}) {
+  constructor({
+    result,
+    format = null,
+    formats = null,
+    highlighted = false,
+    top = null,
+    height = null,
+    onClick = null,
+  } = {}) {
     super("div");
     this.classOn("search-result-item");
+    if (top !== null) {
+      this.styleJs({
+        position: "absolute",
+        top: `${top}px`,
+        left: "0",
+        right: "0",
+        ...(height !== null ? { height: `${height}px` } : {}),
+      });
+    }
     if (onClick) this.on("click", onClick);
 
-    if (result.type === "local") {
-      this.buildLocalResult(result, format);
+    const formatList =
+      Array.isArray(formats) && formats.length
+        ? formats
+        : format
+          ? [format]
+          : [];
+
+    if (result.type === "youtube") {
+      this.buildYouTubeResult(result, formatList);
     } else {
-      this.buildYouTubeResult(result, format);
+      this.buildLocalResult(result, formatList);
     }
 
     this.setHighlighted(highlighted);
@@ -35,52 +65,49 @@ class SearchResultItem extends Html {
 
   /**
    * @param {Object} result
-   * @param {{label: string, color: string}|null} format
+   * @param {{label: string, color: string}[]} formats
    */
-  buildLocalResult(result, format) {
-    const info = new Html("div").classOn("search-info").appendTo(this);
-    const titleRow = new Html("div").classOn("search-title").appendTo(info);
+  buildLocalResult(result, formats) {
+    new Html("div")
+      .classOn("search-result-code")
+      .text(String(result.code ?? "").padStart(6, "0"))
+      .appendTo(this);
 
-    if (format) {
-      new FormatBadge({
-        label: format.label,
-        color: format.color,
-      }).appendTo(titleRow);
-    }
+    this.buildFormatCell(formats);
 
-    new Html("span").text(result.title).appendTo(titleRow);
-
+    const title = new Html("div").classOn("search-result-title").appendTo(this);
+    new Html("span")
+      .classOn("search-result-title-text")
+      .text(result.title || "")
+      .appendTo(title);
     if (result.displayRomaTitle) {
       new Html("span")
-        .text(` (${result.displayRomaTitle})`)
-        .styleJs({ color: "#aaa", fontSize: "0.9em", marginLeft: "0.5rem" })
-        .appendTo(titleRow);
+        .classOn("search-result-roma")
+        .text(`(${result.displayRomaTitle})`)
+        .appendTo(title);
     }
 
-    const artistRow = new Html("div").classOn("search-channel").appendTo(info);
-    new Html("span").text(result.artist).appendTo(artistRow);
-
+    const artist = new Html("div")
+      .classOn("search-result-artist")
+      .appendTo(this);
+    new Html("span")
+      .classOn("search-result-artist-text")
+      .text(result.artist || "")
+      .appendTo(artist);
     if (result.displayRomaArtist) {
       new Html("span")
-        .text(` (${result.displayRomaArtist})`)
-        .styleJs({ color: "#aaa", fontSize: "0.9em", marginLeft: "0.5rem" })
-        .appendTo(artistRow);
+        .classOn("search-result-roma")
+        .text(`(${result.displayRomaArtist})`)
+        .appendTo(artist);
     }
-
-    new Html("div")
-      .classOn("search-result-local-code")
-      .text(String(result.code).padStart(5, "0"))
-      .appendTo(this);
   }
 
   /**
    * @param {Object} result
-   * @param {{label: string, color: string}|null} format
+   * @param {{label: string, color: string}[]} formats
    */
-  buildYouTubeResult(result, format) {
-    const thumb = new Html("div")
-      .classOn("search-thumbnail-wrapper")
-      .appendTo(this);
+  buildYouTubeResult(result, formats) {
+    const thumb = new Html("div").classOn("search-result-thumb").appendTo(this);
 
     const img = new Html("img")
       .classOn("search-thumbnail")
@@ -88,6 +115,7 @@ class SearchResultItem extends Html {
       .appendTo(thumb);
     img.elm.onload = () => img.styleJs({ opacity: "1" });
     img.attr({
+      alt: "",
       src:
         result.thumbnail?.thumbnails?.[0]?.url ||
         `https://img.youtube.com/vi/${result.id}/mqdefault.jpg`,
@@ -100,21 +128,33 @@ class SearchResultItem extends Html {
         .appendTo(thumb);
     }
 
-    const info = new Html("div").classOn("search-info").appendTo(this);
+    this.buildFormatCell(
+      formats.length ? formats : [{ label: "YT", color: "#D12F2F" }],
+    );
 
-    const titleRow = new Html("div")
-      .styleJs({ display: "flex", alignItems: "center" })
-      .appendTo(info);
+    const title = new Html("div").classOn("search-result-title").appendTo(this);
+    new Html("span")
+      .classOn("search-result-title-text")
+      .text(result.title || "")
+      .appendTo(title);
 
-    if (format) {
+    new Html("div")
+      .classOn("search-result-artist")
+      .text(result.channelTitle || "")
+      .appendTo(this);
+  }
+
+  /**
+   * @param {{label: string, color: string}[]} formats
+   */
+  buildFormatCell(formats) {
+    const cell = new Html("div").classOn("search-result-format").appendTo(this);
+    formats.forEach((format) => {
       new FormatBadge({
         label: format.label,
         color: format.color,
-      }).appendTo(titleRow);
-    }
-
-    new Html("div").classOn("search-title").text(result.title).appendTo(titleRow);
-    new Html("div").classOn("search-channel").text(result.channelTitle).appendTo(info);
+      }).appendTo(cell);
+    });
   }
 
   /**
