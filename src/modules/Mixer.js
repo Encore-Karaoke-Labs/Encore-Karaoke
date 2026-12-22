@@ -73,13 +73,26 @@ export class MixerModule {
       .appendTo(main);
 
     const footer = new Html("div")
-      .classOn("mixer-footer")
+      .classOn("mixer-footer", "res-footer")
       .appendTo(this.contentWrapper);
-    new Html("p")
-      .text(
-        "Navigate: Arrows | Switch Panels: Tab | Switch Channel: Shift+Tab | Select: Enter | Reorder: Shift+Up/Down | Remove: Backspace | Close: ESC",
-      )
+    new Html("div").classOn("res-footer-spacer").appendTo(footer);
+    const footerHints = [
+      { key: "▲ ▼ ◀ ▶", label: "Navigate" },
+      { key: "TAB", label: "Switch panel" },
+      { key: "SHIFT + TAB", label: "Switch channel" },
+      { key: "ENTER", label: "Select" },
+      { key: "SHIFT + ▲ ▼", label: "Reorder" },
+      { key: "BACKSPACE", label: "Remove" },
+      { key: "ESC", label: "Close" },
+    ];
+    const footerHintsWrap = new Html("div")
+      .classOn("res-footer-hints")
       .appendTo(footer);
+    for (const { key, label } of footerHints) {
+      const hint = new Html("span").classOn("res-hint").appendTo(footerHintsWrap);
+      new Html("kbd").text(key).appendTo(hint);
+      new Html("span").classOn("res-hint-label").text(label).appendTo(hint);
+    }
 
     let startedOnBackdrop = false;
     this.modal.on("mousedown", (e) => {
