@@ -341,6 +341,15 @@ const pkg = {
     let hasStarted = false;
 
     let startupSound = new Audio("/assets/audio/startup.wav");
+    const savedOutputDevice =
+      config.audioConfig?.mix?.instrumental?.outputDevice;
+    if (
+      savedOutputDevice &&
+      savedOutputDevice !== "default" &&
+      typeof startupSound.setSinkId === "function"
+    ) {
+      startupSound.setSinkId(savedOutputDevice).catch(() => {});
+    }
     startupSound.addEventListener("loadeddata", () => {
       audioLoaded = true;
       checkReadyToAnimate();
