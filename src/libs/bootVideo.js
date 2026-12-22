@@ -12,6 +12,7 @@ import NetworkingUtility from "./networkingUtility.js";
  * @param {string} [options.fillMode="cover"] - CSS object-fit value for the video.
  * @param {boolean} [options.freezeFrame=true] - Keep the last frame visible after playback ends.
  * @param {boolean} [options.blockInput=false] - Swallow key input while the video is visible.
+ * @param {string|null} [options.outputDevice=null] - Audio output device ID; reads saved config when null.
  * @returns {Promise<void>} Resolves when the video finishes, fails, or is skipped.
  */
 export default async function playBootVideo(videoPath, options = {}) {
@@ -22,6 +23,7 @@ export default async function playBootVideo(videoPath, options = {}) {
     fillMode = "cover",
     freezeFrame = true,
     blockInput = false,
+    outputDevice = null,
   } = options;
 
   return new Promise((resolve) => {
@@ -123,8 +125,29 @@ export default async function playBootVideo(videoPath, options = {}) {
       document.addEventListener("keydown", handleKeyDown, blockInput);
     }
 
+    const applyOutputDevice = async () => {
+      if (typeof video.setSinkId !== "function") return;
+      let deviceId = outputDevice;
+      if (!deviceId && window.config?.getItem) {
+        try {
+          deviceId = await window.config.getItem(
+            "audioConfig.mix.instrumental.outputDevice",
+          );
+        } catch {
+          // Use the browser default output.
+        }
+      }
+      if (!deviceId || deviceId === "default") return;
+      try {
+        await video.setSinkId(deviceId);
+      } catch {
+        // Keep the browser default output if the device is unavailable.
+      }
+    };
+
     NetworkingUtility.getFileLink(videoPath)
-      .then((link) => {
+      .then(async (link) => {
+        await applyOutputDevice();
         video.src = link.href;
         videoContainer.elm.appendChild(video);
       })
