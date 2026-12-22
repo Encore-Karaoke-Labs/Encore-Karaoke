@@ -70,6 +70,7 @@ const pkg = {
       everyoneAudible: false,
       transport: "peerjs",
       queue: [],
+      songsPlayed: 0,
       participants: [],
       leaderboard: [],
     },
@@ -1430,11 +1431,13 @@ const pkg = {
 
       if (this.state.queue.length > 0) {
         this.state.nowPlaying = this.state.queue.shift();
+        this.state.songsPlayed = (Number(this.state.songsPlayed) || 0) + 1;
         this.state.mode = "performance";
         this.state.singerId = this.state.nowPlaying.requesterId;
         this.state.playTrigger = Date.now();
       } else {
         this.state.nowPlaying = null;
+        this.state.songsPlayed = 0;
         this.state.mode = "lounge";
         this.state.singerId = null;
       }
@@ -1890,6 +1893,7 @@ const pkg = {
         everyoneAudible: false,
         transport: "peerjs",
         queue: [],
+        songsPlayed: 0,
         participants: [],
         chatHistory: [],
         leaderboard: [],
