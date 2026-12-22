@@ -1,6 +1,30 @@
 import { FuseWorker } from "fuse.js/worker";
 import Romanizer from "../../../modules/Romanizer.js";
 
+const FORMAT_COLORS = {
+  MTV: "#2F6CD1",
+  RealSound: "#B02FD1",
+  MIDI: "#D12F9E",
+  Multiplex: "#2FD147",
+  YouTube: "#D12F2F",
+  Chorus: "#FFD700",
+  Training: "#FFA53F",
+};
+
+export const FORMAT_FILTERS = [
+  { label: "MV", name: "Music Video", color: FORMAT_COLORS.MTV },
+  { label: "RS", name: "RealSound", color: FORMAT_COLORS.RealSound },
+  { label: "MIDI", name: "MIDI", color: FORMAT_COLORS.MIDI },
+  { label: "CHR", name: "Chorus", color: FORMAT_COLORS.Chorus },
+  { label: "TRN", name: "Training", color: FORMAT_COLORS.Training },
+  { label: "MP", name: "Multiplex", color: FORMAT_COLORS.Multiplex },
+  { label: "YT", name: "YouTube", color: FORMAT_COLORS.YouTube },
+];
+
+const FORMAT_COLORS_BY_LABEL = Object.fromEntries(
+  FORMAT_FILTERS.map(({ label, color }) => [label, color]),
+);
+
 export default class LibraryManager {
   /**
    * @param {Object} context - The shared context
@@ -10,11 +34,13 @@ export default class LibraryManager {
     this.fuse = null;
     this.ytSearchAbortController = null;
     this.libraryInfo = null;
+    this._searchDebounceTimer = null;
 
     this.ctx.state.searchResults = [];
     this.ctx.state.highlightedSearchIndex = -1;
     this.ctx.state.isSearching = false;
     this.ctx.state.isSearchOverlayVisible = false;
+    this.ctx.state.searchFormatFilter = null;
   }
 
   /**
@@ -50,15 +76,7 @@ export default class LibraryManager {
    * @returns {{label: string, color: string}} Style information for the given format.
    */
   getFormatInfo(song) {
-    const colors = {
-      MTV: "#2F6CD1",
-      RealSound: "#B02FD1",
-      MIDI: "#D12F9E",
-      Multiplex: "#2FD147",
-      YouTube: "#D12F2F",
-      Chorus: "#FFD700",
-      Training: "#FFA53F",
-    };
+    const colors = FORMAT_COLORS;
 
     if (song.trainingPath) {
       return { label: "TRN", color: colors.Training };
@@ -101,7 +119,54 @@ export default class LibraryManager {
   }
 
   /**
-   * Builds a search index in the background to prevent lagging the UI during searches.
+   * Determines every format a song supports (capabilities).
+   *
+   * @param {Object} song - The song metadata object.
+   * @returns {{label: string, color: string}[]} Supported format descriptors.
+   */
+  getFormatInfos(song) {
+    if (!song) return [];
+
+    const isYouTube =
+      song.type === "youtube" ||
+      (song.path && String(song.path).startsWith("yt://"));
+    if (isYouTube) {
+      return [{ label: "YT", color: FORMAT_COLORS.YouTube }];
+    }
+
+    const path = String(song.path || "").toLowerCase();
+    const isMidi =
+      song.type === "mid" ||
+      song.type === "kar" ||
+      song.type === "midi" ||
+      /\.(mid|kar|rmi)$/.test(path);
+    const isMultiplexed =
+      song.type === "multiplexed" || path.includes("multiplex");
+    const isVideo = song.type === "video" || Boolean(song.videoPath);
+    const isAudioSource =
+      !isMidi && !isMultiplexed && (song.type !== "video" || !song.path);
+
+    const labels = [];
+    const add = (label) => {
+      if (label && !labels.includes(label)) labels.push(label);
+    };
+
+    add(this.getFormatInfo(song).label);
+    if (isVideo) add("MV");
+    if (isMidi) add("MIDI");
+    if (isMultiplexed) add("MP");
+    if (song.chorusPath) add("CHR");
+    if (song.trainingPath) add("TRN");
+    if (isAudioSource) add("RS");
+
+    return labels.map((label) => ({
+      label,
+      color: FORMAT_COLORS_BY_LABEL[label] || FORMAT_COLORS.RealSound,
+    }));
+  }
+
+  /**
+   * Builds a search index in the background to prevent lagging the UI during searches.",
    * Also asynchronously romanizes Asian characters for better searchability.
    */
   async buildSearchIndex() {
@@ -280,6 +345,30 @@ export default class LibraryManager {
   }
 
   /**
+   * Schedules a search after a short delay (essentially debouncing).
+   *
+   * @param {string} query - The raw text input from the user.
+   * @param {number} [delay] - Debounce delay in milliseconds.
+   */
+  scheduleSearch(query, delay = 250) {
+    this.cancelPendingSearch();
+    this._searchDebounceTimer = setTimeout(() => {
+      this._searchDebounceTimer = null;
+      this.performSearch(query);
+    }, delay);
+  }
+
+  /**
+   * Cancels a scheduled debounced search, if one is pending.
+   */
+  cancelPendingSearch() {
+    if (this._searchDebounceTimer) {
+      clearTimeout(this._searchDebounceTimer);
+      this._searchDebounceTimer = null;
+    }
+  }
+
+  /**
    * Queries both local indexing and YouTube APIs to render a blended set of results.
    *
    * @param {string} query - The raw text input from the user.
@@ -289,9 +378,17 @@ export default class LibraryManager {
     const state = this.ctx.state;
     const ui = this.ctx.root.ui;
 
+    this.cancelPendingSearch();
+
     if (!rawQuery) {
+      if (this.ytSearchAbortController) {
+        this.ytSearchAbortController.abort();
+        this.ytSearchAbortController = null;
+      }
+      this._searchId = (this._searchId || 0) + 1;
+      state.isSearching = false;
       state.searchResults = [];
-      ui.renderSearchResults();
+      ui.renderSearchResults(true);
       return;
     }
 
@@ -343,6 +440,7 @@ export default class LibraryManager {
    * Cleans up running worker threads and active controllers.
    */
   destroy() {
+    this.cancelPendingSearch();
     if (this.ytSearchAbortController) {
       this.ytSearchAbortController.abort();
       this.ytSearchAbortController = null;
