@@ -140,6 +140,10 @@ const pkg = {
     getPlaybackDevices: () => audioCore.getPlaybackDevices(),
     setPlaybackDevice: (deviceId) =>
       audioCore.setPlaybackDevice(deviceId, dispatchPlaybackUpdate),
+    registerPlaybackMediaElement: (element) =>
+      audioCore.registerMediaElement(element),
+    applyPlaybackDeviceToMediaElement: (element) =>
+      audioCore.applyOutputToMediaElement(element),
 
     getMidiOutputDevices: () => synthesizer.getMidiOutputDevices(),
     setMidiOutputDevice: (deviceId, port = 0) =>

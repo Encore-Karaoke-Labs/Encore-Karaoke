@@ -14,6 +14,7 @@ export class ForteAudioCore {
     this.masterGain = null;
     this.masterCompressor = null;
     this.sfxGain = null;
+    this.outputMediaElements = new Set();
   }
 
   /**
@@ -225,6 +226,20 @@ export class ForteAudioCore {
 
       this.state.playback.currentDeviceId = this.context.sinkId || "default";
       await this.getPlaybackDevices();
+
+      const configuredDevice =
+        this.config.audioConfig?.mix?.instrumental?.outputDevice;
+      if (configuredDevice && configuredDevice !== "default") {
+        const applied = await this.setPlaybackDevice(configuredDevice);
+        if (!applied) {
+          logVerbose(
+            "Could not restore configured playback device",
+            configuredDevice,
+          );
+        }
+      }
+      this.state.playback.currentDeviceId =
+        this.context.sinkId || this.state.playback.currentDeviceId || "default";
     } catch (e) {
       console.error("[FORTE SVC] FATAL: Web Audio API is not supported.", e);
     }
@@ -303,6 +318,61 @@ export class ForteAudioCore {
   }
 
   /**
+   * Returns the output device currently used for playback.
+   *
+   * @returns {string} Active output device identifier.
+   */
+  getActiveOutputDeviceId() {
+    return this.state.playback.currentDeviceId || "default";
+  }
+
+  /**
+   * Routes a media element's direct audio output to a specific device.
+   *
+   * @param {HTMLMediaElement} element - Audio or video element to route.
+   * @param {string|null} deviceId - Target device token, or null for the active one.
+   * @returns {Promise<boolean>} Whether the switch succeeded.
+   */
+  async applyOutputToMediaElement(element, deviceId = null) {
+    if (!element || typeof element.setSinkId !== "function") return false;
+    const target = deviceId || this.getActiveOutputDeviceId();
+    try {
+      await element.setSinkId(target);
+      return true;
+    } catch (e) {
+      if (target !== "default") {
+        try {
+          await element.setSinkId("default");
+        } catch (fallbackError) {
+          // Keep the browser default output.
+        }
+      }
+      return false;
+    }
+  }
+
+  /**
+   * Registers a media element so it follows the configured output device.
+   *
+   * @param {HTMLMediaElement} element - Audio or video element to track.
+   * @returns {Promise<boolean>} Whether the switch succeeded.
+   */
+  async registerMediaElement(element) {
+    if (!element || typeof element.setSinkId !== "function") return false;
+    this.outputMediaElements.add(element);
+    return this.applyOutputToMediaElement(element);
+  }
+
+  /**
+   * Drops registered media elements that are no longer in the document.
+   */
+  pruneOutputMediaElements() {
+    for (const element of this.outputMediaElements) {
+      if (!element.isConnected) this.outputMediaElements.delete(element);
+    }
+  }
+
+  /**
    * Points audio graph out towards a specific hardware boundary via API.
    *
    * @param {string} deviceId - Local device token.
@@ -312,10 +382,17 @@ export class ForteAudioCore {
   async setPlaybackDevice(deviceId, dispatchCallback) {
     if (!this.context || typeof this.context.setSinkId !== "function")
       return false;
+    const target = deviceId || "default";
     try {
-      await this.context.setSinkId(deviceId);
-      this.state.playback.currentDeviceId = deviceId;
-      logVerbose("Playback device set", deviceId);
+      await this.context.setSinkId(target);
+      this.state.playback.currentDeviceId = target;
+      logVerbose("Playback device set", target);
+      this.pruneOutputMediaElements();
+      await Promise.all(
+        [...this.outputMediaElements].map((element) =>
+          this.applyOutputToMediaElement(element, target),
+        ),
+      );
       if (typeof dispatchCallback === "function") dispatchCallback();
       return true;
     } catch (e) {
@@ -512,6 +589,7 @@ export class ForteAudioCore {
       if (this.state.recording.sessionDestinationNode)
         this.state.recording.sessionDestinationNode.disconnect();
 
+      this.outputMediaElements.clear();
       this.context.close();
     }
   }
