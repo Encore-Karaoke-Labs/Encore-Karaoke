@@ -78,6 +78,10 @@ export default class RecordingsManager {
 
     this.updateViewToggle();
 
+    this.ctx.services.Forte?.registerPlaybackMediaElement?.(
+      this.ctx.dom.recVideoPlayer?.elm,
+    );
+
     void window.config
       .getItem("uiConfig.recordingsView")
       .then((saved) => {
@@ -717,6 +721,9 @@ export default class RecordingsManager {
     dom.recVideoTitle.text(this.getDisplayTitle(rec));
 
     dom.recVideoPlayer.elm.volume = state.volume;
+    await this.ctx.services.Forte?.applyPlaybackDeviceToMediaElement?.(
+      dom.recVideoPlayer.elm,
+    );
     dom.recVideoPlayer.attr({ src: videoUrl.href });
 
     dom.recPlayerOverlay.classOff("hidden");
