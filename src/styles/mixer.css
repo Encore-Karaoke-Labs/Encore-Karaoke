@@ -116,21 +116,6 @@
   color: rgba(255, 255, 255, 0.65);
 }
 
-.mixer-footer {
-  flex-shrink: 0;
-  padding: 0.75rem 1.5rem;
-  border-top: 1px solid rgba(255, 255, 255, 0.2);
-  background: rgba(0, 0, 0, 0.4);
-  text-align: center;
-}
-
-.mixer-footer p {
-  margin: 0;
-  color: #89cff0;
-  font-weight: 600;
-  font-size: 1rem;
-  opacity: 0.75;
-}
 
 .mixer-layout {
   display: flex;
