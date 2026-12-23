@@ -41,10 +41,40 @@ export default class PlaybackManager {
 
     this.scoreScreenSequence = 0;
 
+    this.blockMediaSessionTransportActions();
+
     document.addEventListener(
       "Encore.Forte.Playback.Update",
       this.boundPlaybackUpdate,
     );
+  }
+
+  /**
+   * Stops Bluetooth and hardware media keys from pausing or resuming the
+   * individual audio elements.
+   */
+  blockMediaSessionTransportActions() {
+    if (!("mediaSession" in navigator)) return;
+
+    const ignore = () => {};
+    const actions = [
+      "play",
+      "pause",
+      "stop",
+      "seekbackward",
+      "seekforward",
+      "seekto",
+      "nexttrack",
+      "previoustrack",
+    ];
+
+    for (const action of actions) {
+      try {
+        navigator.mediaSession.setActionHandler(action, ignore);
+      } catch {
+        // Action is not supported on this platform.
+      }
+    }
   }
 
   parseDuration(durationStr) {
@@ -523,7 +553,8 @@ export default class PlaybackManager {
     }
 
     if (!state.isSessionActive) {
-      const startedFromMenu = state.mode === "menu" || state.mode === "yt-search";
+      const startedFromMenu =
+        state.mode === "menu" || state.mode === "yt-search";
       state.songsPlayedInSession = startedFromMenu
         ? 1
         : (Number(state.songsPlayedInSession) || 0) + 1;
@@ -783,12 +814,12 @@ export default class PlaybackManager {
         : pbState.hasChorus
           ? "chr.png"
           : state.currentSongIsMultiplexed
-          ? "mp.png"
-          : pbState.isMidi
-            ? "midi.png"
-            : state.currentSongIsMV
-              ? "mtv.png"
-              : "rs.png";
+            ? "mp.png"
+            : pbState.isMidi
+              ? "midi.png"
+              : state.currentSongIsMV
+                ? "mtv.png"
+                : "rs.png";
 
       if (this.ctx.config.displayFormatIndicator !== false) {
         dom.formatIndicator.styleJs({
