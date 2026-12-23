@@ -692,6 +692,10 @@ export default class InputManager {
 
     const isSearchOverlayOpen =
       state.isSearchOverlayVisible || state.mode === "yt-search";
+    const isSearchActive =
+      isSearchOverlayOpen ||
+      isSearchInputFocused ||
+      state.highlightedSearchIndex !== -1;
     if (isSearchOverlayOpen && e.key === "Tab") {
       e.preventDefault();
       this.ctx.root.ui.cycleSearchFormatFilter(e.shiftKey ? -1 : 1);
@@ -699,13 +703,20 @@ export default class InputManager {
       return;
     }
 
-    if (isSearchInputFocused) {
-      if (e.key === "Backspace" && !dom.searchInput.getValue()) {
+    if (isSearchActive) {
+      if (
+        isSearchInputFocused &&
+        e.key === "Backspace" &&
+        !dom.searchInput.getValue()
+      ) {
         e.preventDefault();
         this.handleBackspace();
         return;
       }
-      if (!["ArrowUp", "ArrowDown", "Enter", "Escape"].includes(e.key)) return;
+      if (!["ArrowUp", "ArrowDown", "Enter", "Escape"].includes(e.key)) {
+        if (e.key === "Backspace" && !isSearchInputFocused) e.preventDefault();
+        return;
+      }
       e.preventDefault();
     } else {
       e.preventDefault();
