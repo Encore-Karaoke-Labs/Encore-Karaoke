@@ -1460,20 +1460,38 @@ export default class SetupManager {
                 action: () => this.startVideoPreview(),
               },
               {
-                id: "hide_interlude_box",
-                label: "Show Interlude Box",
+                id: "interlude_display",
+                label: "Interlude Display",
                 type: "select",
                 options: [
-                  { value: false, label: "Yes" },
-                  { value: true, label: "No" },
+                  { value: "box", label: "Interlude Box" },
+                  { value: "image", label: "Interlude Images" },
+                  { value: "none", label: "None" },
                 ],
-                get: () =>
-                  this.ctx.config.videoConfig?.hideInterludeBox ?? false,
+                get: () => {
+                  const display = this.ctx.config.videoConfig?.interludeDisplay;
+                  if (
+                    display === "box" ||
+                    display === "image" ||
+                    display === "none"
+                  ) {
+                    return display;
+                  }
+                  if (this.ctx.config.videoConfig?.hideInterludeBox) {
+                    return "none";
+                  }
+                  const paths =
+                    this.ctx.root.library?.libraryInfo?.manifest
+                      ?.additionalContents?.interludeImages;
+                  const hasImages =
+                    Array.isArray(paths) && paths.some((p) => p);
+                  return hasImages ? "image" : "box";
+                },
                 set: (v) => {
                   this.ctx.config.videoConfig ??= {};
-                  this.ctx.config.videoConfig.hideInterludeBox = v;
-                  window.config.setItem("videoConfig.hideInterludeBox", v);
-                  this.ctx.modules.lyrics?.applyInterludeBoxVisibility?.();
+                  this.ctx.config.videoConfig.interludeDisplay = v;
+                  window.config.setItem("videoConfig.interludeDisplay", v);
+                  this.ctx.modules.lyrics?.applyInterludeVisibility?.();
                 },
               },
               {
