@@ -538,8 +538,11 @@ export default class LyricsEngine {
     const isLastLine =
       this.midiLines.length >= 2 && idx === this.midiLines.length - 1;
     const pairWithPrevious = isLastLine || this.isLineBeforeInterlude(idx);
+    const previousBeforeInterlude =
+      idx > 0 && this.isLineBeforeInterlude(idx - 1);
     const showPrevious =
-      pairWithPrevious || (this.midiShowingPreviousLine && idx > 0);
+      !previousBeforeInterlude &&
+      (pairWithPrevious || (this.midiShowingPreviousLine && idx > 0));
     const isTopLine = this.getMidiLinePhase(idx) === 0;
 
     if (showPrevious) {
@@ -2147,6 +2150,13 @@ export default class LyricsEngine {
           } else {
             startX = Math.max(sideMargin, logicalWidth - rowWidth - sideMargin);
           }
+        } else if (alignment === "compact") {
+          const centerX = logicalWidth / 2;
+          if (lineIndex === 0) {
+            startX = Math.max(sideMargin, centerX - rowWidth);
+          } else {
+            startX = Math.min(logicalWidth - sideMargin - rowWidth, centerX);
+          }
         }
 
         const extraTop = hasFurigana ? mainFontSize * 0.6 : 0;
@@ -2179,9 +2189,13 @@ export default class LyricsEngine {
 
       const isLine1Active = this.getMidiLinePhase() === 0;
       const pairWithPrevious = isLastLine || this.isLineBeforeInterlude();
+      const previousBeforeInterlude =
+        this.currentSongLineIndex > 0 &&
+        this.isLineBeforeInterlude(this.currentSongLineIndex - 1);
       const showPrevious =
-        pairWithPrevious ||
-        (this.midiShowingPreviousLine && this.currentSongLineIndex > 0);
+        !previousBeforeInterlude &&
+        (pairWithPrevious ||
+          (this.midiShowingPreviousLine && this.currentSongLineIndex > 0));
       const isLine1Next = !showPrevious && !isLine1Active;
       const isLine2Next = !showPrevious && isLine1Active;
       const isLine1Prev = showPrevious && !isLine1Active;
@@ -2905,7 +2919,8 @@ export default class LyricsEngine {
           this.midiShowingPreviousLine =
             newLineIndex > 0 &&
             !isLastLine &&
-            !this.isLineBeforeInterlude(newLineIndex);
+            !this.isLineBeforeInterlude(newLineIndex) &&
+            !this.isLineBeforeInterlude(newLineIndex - 1);
           this.triggerLineFade();
           this.updateCurrentMidiLinePair();
 
