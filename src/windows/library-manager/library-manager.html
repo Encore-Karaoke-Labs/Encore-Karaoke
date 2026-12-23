@@ -75,9 +75,7 @@
           <button class="tab-btn" onclick="switchTab('bgvs')">
             Background Videos
           </button>
-          <button class="tab-btn" onclick="switchTab('bumpers')">
-            Idle Images
-          </button>
+          <button class="tab-btn" onclick="switchTab('bumpers')">Images</button>
           <button class="tab-btn" onclick="switchTab('numbers')">
             Numbers
           </button>
@@ -259,10 +257,10 @@
           ></div>
         </div>
 
-        <div id="tab-bumpers" class="tab-content">
+        <div id="tab-bumpers" class="tab-content image-tab">
           <div class="pane-header-bar">
             <p class="pane-header-desc">
-              Idle Images must be located inside the library folder.
+              Images must be located inside the library folder.
             </p>
             <div class="pane-header-actions">
               <div class="autosave-status-container">
@@ -270,16 +268,40 @@
                   >AUTOSAVED</span
                 >
               </div>
-              <button onclick="addBumperImages()" class="action-btn outline">
-                + Add Images
-              </button>
             </div>
           </div>
-          <div
-            class="data-list"
-            id="bumper-list-viewport"
-            style="padding: 0; position: relative; overflow-y: auto"
-          ></div>
+
+          <div class="image-section">
+            <div class="image-section-header">
+              <div class="image-section-heading">
+                <h3>IDLE IMAGES</h3>
+                <p>Shown in the main menu while the system is idle.</p>
+              </div>
+              <button onclick="addBumperImages()" class="action-btn outline">
+                + Add Idle Images
+              </button>
+            </div>
+            <div
+              class="data-list image-list-viewport"
+              id="bumper-list-viewport"
+            ></div>
+          </div>
+
+          <div class="image-section">
+            <div class="image-section-header">
+              <div class="image-section-heading">
+                <h3>INTERLUDE IMAGES</h3>
+                <p>Shown during song interludes. Positioned at the bottom.</p>
+              </div>
+              <button onclick="addInterludeImages()" class="action-btn outline">
+                + Add Interlude Images
+              </button>
+            </div>
+            <div
+              class="data-list image-list-viewport"
+              id="interlude-list-viewport"
+            ></div>
+          </div>
         </div>
 
         <div id="tab-numbers" class="tab-content">
