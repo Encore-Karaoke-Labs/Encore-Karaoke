@@ -177,6 +177,7 @@ export function registerLibraryManagerIpc(): void {
           additionalContents: {
             bgvCategories: [],
             bumperImages: [],
+            interludeImages: [],
             numberSounds: {},
           },
         };
@@ -330,7 +331,7 @@ export function registerLibraryManagerIpc(): void {
       const win = BrowserWindow.fromWebContents(event.sender);
       if (!win) return { relativePaths: [], outsideCount: 0 };
       const result = await dialog.showOpenDialog(win, {
-        title: "Select Idle Bumper Images",
+        title: "Select Images",
         defaultPath: folderPath,
         properties: ["openFile", "multiSelections"],
         filters: [
