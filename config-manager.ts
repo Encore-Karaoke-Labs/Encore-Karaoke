@@ -34,6 +34,7 @@ export interface VideoConfig {
   cameraSource?: "remote" | "local" | "off";
   cameraDeviceId?: string;
   hideInterludeBox?: boolean;
+  interludeDisplay?: "box" | "image" | "none";
 }
 
 export interface RetailDeviceEntry {
