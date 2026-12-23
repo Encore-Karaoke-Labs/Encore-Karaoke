@@ -120,19 +120,7 @@
 }
 
 .setup-footer {
-  background: rgba(0, 0, 0, 0.5);
-  padding: 1rem 2rem;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
-  text-align: center;
-}
-
-.setup-footer p {
-  margin: 0;
-  color: #ffd700;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  opacity: 0.8;
-  font-size: 1.2rem;
+  flex-shrink: 0;
 }
 
 /* -- Setup Grid -- */
@@ -498,12 +486,9 @@
 }
 
 .setup-dialog-hint {
-  color: rgba(255, 255, 255, 0.4);
-  font-size: 1.2rem;
-  text-align: right;
+  display: flex;
+  justify-content: flex-end;
   margin: 0;
-  text-transform: uppercase;
-  font-weight: 600;
   cursor: var(--cursor-pointer), pointer;
 }
 
@@ -540,6 +525,10 @@
   text-align: center;
   box-shadow: 0 15px 40px rgba(0, 0, 0, 0.9);
   backdrop-filter: blur(10px);
+}
+
+.setup-preview-hud .res-footer-hints {
+  justify-content: center;
 }
 
 .setup-preview-hud h2 {
@@ -849,8 +838,7 @@
 
 .setup-text-edit-footer .setup-dialog-hint {
   margin: 0;
-  color: rgba(255, 255, 255, 0.55);
-  text-align: left;
+  justify-content: flex-start;
   cursor: default;
 }
 
