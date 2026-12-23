@@ -85,6 +85,7 @@ export interface LibraryManifest {
   additionalContents?: {
     bgvCategories?: string[];
     bumperImages?: string[];
+    interludeImages?: string[];
     soundFont?: string;
     bootVideo?: string;
     numberSounds?: Record<string, string> | string[];
