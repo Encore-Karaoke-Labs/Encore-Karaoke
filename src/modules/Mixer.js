@@ -78,18 +78,18 @@ export class MixerModule {
     new Html("div").classOn("res-footer-spacer").appendTo(footer);
     const footerHints = [
       { key: "▲ ▼ ◀ ▶", label: "Navigate" },
-      { key: "TAB", label: "Switch panel" },
-      { key: "SHIFT + TAB", label: "Switch channel" },
-      { key: "ENTER", label: "Select" },
+      { key: "ENTER", label: "Select / Open" },
       { key: "SHIFT + ▲ ▼", label: "Reorder" },
-      { key: "BACKSPACE", label: "Remove" },
-      { key: "ESC", label: "Close" },
+      { key: "DEL", label: "Remove" },
+      { key: "ESC", label: "Back" },
     ];
     const footerHintsWrap = new Html("div")
       .classOn("res-footer-hints")
       .appendTo(footer);
     for (const { key, label } of footerHints) {
-      const hint = new Html("span").classOn("res-hint").appendTo(footerHintsWrap);
+      const hint = new Html("span")
+        .classOn("res-hint")
+        .appendTo(footerHintsWrap);
       new Html("kbd").text(key).appendTo(hint);
       new Html("span").classOn("res-hint-label").text(label).appendTo(hint);
     }
@@ -843,6 +843,7 @@ export class MixerModule {
         focusedFader.strip.classOn("focused");
       }
     }
+    const focusedChainItem = this.chainItems[this.chainIndex];
     this.chainItems.forEach((item, idx) => {
       item.el.classOff("focused", "active-plugin");
       if (this.focusedPane === "chain" && idx === this.chainIndex) {
@@ -856,7 +857,7 @@ export class MixerModule {
       if (
         this.isExpanded &&
         item.type === "plugin" &&
-        item.index === this.chainIndex
+        item === focusedChainItem
       ) {
         item.el.classOn("active-plugin");
       }
@@ -905,6 +906,12 @@ export class MixerModule {
         isCustomGUI = true;
     }
 
+    if (this.focusedPane === "plugin" && e.key === "Escape") {
+      e.preventDefault();
+      this._closePluginEditor();
+      return;
+    }
+
     if (
       (this.focusedPane === "chain" || this.focusedPane === "plugin") &&
       isPluginNode
@@ -949,13 +956,15 @@ export class MixerModule {
     }
 
     if (this.focusedPane === "plugin" && isCustomGUI) {
-      if (typeof pluginInstance.handleKeyDown === "function") {
-        const handled = pluginInstance.handleKeyDown(e);
-        if (handled) return;
-        if (e.key === "ArrowLeft" || e.key === "Escape") {
-          this._closePluginEditor();
-          return;
-        }
+      const handled =
+        typeof pluginInstance.handleKeyDown === "function"
+          ? pluginInstance.handleKeyDown(e)
+          : false;
+      if (handled) return;
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        this._closePluginEditor();
+        return;
       }
     }
 
@@ -987,12 +996,8 @@ export class MixerModule {
         break;
       case "ArrowRight":
         if (this.focusedPane === "faders") {
-          if (this.faderIndex < 2) {
-            this.faderIndex += 1;
-            this._setActiveChannel(this._faderTypeForIndex(this.faderIndex), {
-              preserveFaderFocus: true,
-            });
-          } else this.focusedPane = "chain";
+          if (this.faderIndex < 2) this.faderIndex += 1;
+          else this.focusedPane = "chain";
         } else if (this.focusedPane === "chain") {
           if (isPluginNode) this._openPluginEditor();
         } else if (this.focusedPane === "plugin" && !isCustomGUI) {
@@ -1027,14 +1032,13 @@ export class MixerModule {
           }
         } else if (this.focusedPane === "faders" && this.faderIndex > 0) {
           this.faderIndex -= 1;
-          this._setActiveChannel(this._faderTypeForIndex(this.faderIndex), {
-            preserveFaderFocus: true,
-          });
         }
         break;
       case "Enter":
       case " ":
-        if (this.focusedPane === "chain" && currentChainItem) {
+        if (this.focusedPane === "faders") {
+          this._setActiveChannel(this._faderTypeForIndex(this.faderIndex));
+        } else if (this.focusedPane === "chain" && currentChainItem) {
           if (currentChainItem.type === "monitor") {
             this._toggleWetOnlyMonitor();
           } else if (currentChainItem.type === "plugin")
@@ -1047,19 +1051,6 @@ export class MixerModule {
           else if (currentChainItem.type === "custom")
             currentChainItem.input.elm.focus();
         }
-        break;
-      case "Tab":
-        if (e.shiftKey) {
-          const order = ["mic", "music", "session"];
-          const nextIndex =
-            (order.indexOf(this.activeChannel) + 1) % order.length;
-          this._setActiveChannel(order[nextIndex]);
-          break;
-        }
-        if (this.focusedPane === "faders") this.focusedPane = "chain";
-        else if (this.focusedPane === "chain")
-          this.focusedPane = this.isExpanded ? "plugin" : "faders";
-        else if (this.focusedPane === "plugin") this.focusedPane = "faders";
         break;
       case "Escape":
         if (this.isExpanded) this._closePluginEditor();
