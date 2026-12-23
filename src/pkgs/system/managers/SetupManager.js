@@ -1362,7 +1362,10 @@ export default class SetupManager {
                 description:
                   "Text greeting shown while idle. Press Enter for a new line. Leave it blank to hide it.",
                 placeholder: "Minahal ang Di Mahal Videoke\n0917 123 4567",
-                footerHint: "CTRL+ENTER: Save | ESC: Cancel",
+                footerHint: [
+                  { key: "CTRL+ENTER", label: "Save" },
+                  { key: "ESC", label: "Cancel" },
+                ],
                 saveToast: "Greeting saved",
                 clearToast: "Greeting hidden",
                 get: () => this.ctx.config.idleGreeting || "",
@@ -3083,22 +3086,31 @@ export default class SetupManager {
     }
 
     const footer = new Html("div")
-      .classOn("setup-footer")
+      .classOn("setup-footer", "res-footer")
       .appendTo(this.ctx.dom.setupContainer);
-    let hint = "ARROWS: Navigate | ENTER: Select";
+    new Html("div").classOn("res-footer-spacer").appendTo(footer);
+    let footerHints = [
+      { key: "▲ ▼ ◀ ▶", label: "Navigate" },
+      { key: "ENTER", label: "Select" },
+    ];
     if (
       this.setupState.view === "submenu" ||
       this.setupState.view === "pin_change"
     )
-      hint += " | ESC: Back";
+      footerHints.push({ key: "ESC", label: "Back" });
     if (this.setupState.view === "auth")
-      hint = "Enter 4-digit PIN using number keys | ESC: Exit Setup";
+      footerHints = [
+        { key: "0-9", label: "Enter 4-digit PIN" },
+        { key: "ESC", label: "Exit Setup" },
+      ];
     if (this.setupState.view === "loading")
-      hint = "Loading system settings... | ESC: Exit Setup";
+      footerHints = [{ key: "ESC", label: "Exit Setup" }];
     if (this.setupState.textEdit)
-      hint =
-        this.setupState.textEdit.footerHint || "CTRL+ENTER: Save | ESC: Cancel";
-    new Html("p").text(hint).appendTo(footer);
+      footerHints = this.setupState.textEdit.footerHint || [
+        { key: "CTRL+ENTER", label: "Save" },
+        { key: "ESC", label: "Cancel" },
+      ];
+    this.buildHints(footer, footerHints);
 
     if (this.setupState.dialog) this.renderDialog(this.ctx.dom.setupContainer);
     if (this.setupState.showingLicenses)
@@ -3374,7 +3386,7 @@ export default class SetupManager {
       new Html("p").text("No camera feed is active.").appendTo(hud);
     }
 
-    new Html("p").text("Press ENTER or ESC to close").appendTo(hud);
+    this.buildHints(hud, [{ key: "ENTER / ESC", label: "Close" }]);
     new Html("button")
       .classOn("box", "positive")
       .styleJs({ margin: "1rem auto 0 auto" })
@@ -3535,23 +3547,29 @@ export default class SetupManager {
       .classOn("setup-text-edit-footer")
       .appendTo(box);
 
-    new Html("p")
+    const hintWrap = new Html("div")
       .classOn("setup-dialog-hint")
-      .text(item.footerHint || "CTRL+ENTER: Save | ESC: Cancel")
       .appendTo(footer);
+    this.buildHints(
+      hintWrap,
+      item.footerHint || [
+        { key: "CTRL+ENTER", label: "Save" },
+        { key: "ESC", label: "Cancel" },
+      ],
+    );
 
     const actions = new Html("div")
       .classOn("setup-text-edit-actions")
       .appendTo(footer);
 
     new Button({
-      label: "Cancel (ESC)",
+      label: "Cancel",
       className: "setup-header-btn",
       onClick: () => this.closeTextEditor(),
     }).appendTo(actions);
 
     new Button({
-      label: "Save (CTRL+ENTER)",
+      label: "Save",
       className: "setup-header-btn",
       variant: "is-primary",
       onClick: () => this.saveTextEditor(),
@@ -3584,6 +3602,24 @@ export default class SetupManager {
     });
   }
 
+  /**
+   * Builds a key + label hint row using the shared res-hint styles.
+   *
+   * @param {Html} container
+   * @param {{key: string, label: string}[]} hints
+   */
+  buildHints(container, hints) {
+    const wrap = new Html("div")
+      .classOn("res-footer-hints")
+      .appendTo(container);
+    for (const { key, label } of hints) {
+      const hint = new Html("span").classOn("res-hint").appendTo(wrap);
+      new Html("kbd").text(key).appendTo(hint);
+      new Html("span").classOn("res-hint-label").text(label).appendTo(hint);
+    }
+    return wrap;
+  }
+
   renderDialog(container) {
     const overlay = new Html("div")
       .classOn("setup-dialog-overlay")
@@ -3600,14 +3636,14 @@ export default class SetupManager {
       .classOn("setup-dialog-content")
       .text(this.setupState.dialog.content)
       .appendTo(box);
-    new Html("p")
+    const hintWrap = new Html("div")
       .classOn("setup-dialog-hint")
-      .text("Press ENTER or ESC to close")
       .on("click", () => {
         this.setupState.dialog = null;
         this.renderView();
       })
       .appendTo(box);
+    this.buildHints(hintWrap, [{ key: "ENTER / ESC", label: "Close" }]);
   }
 
   renderLicensesOverlay(container) {
@@ -3727,16 +3763,20 @@ export default class SetupManager {
 
     requestAnimationFrame(() => renderItems());
 
-    new Html("p")
+    const hintWrap = new Html("div")
       .classOn("setup-dialog-hint")
       .styleJs({ marginTop: "1.5rem" })
-      .text("Press ESC or ENTER to close | Arrows or Page Up/Down to scroll")
       .on("click", () => {
         this.setupState.showingLicenses = false;
         this.licensesListEl = null;
         this.renderView();
       })
       .appendTo(box);
+    this.buildHints(hintWrap, [
+      { key: "▲ ▼", label: "Scroll" },
+      { key: "PGUP / PGDN", label: "Scroll page" },
+      { key: "ENTER / ESC", label: "Close" },
+    ]);
   }
 
   renderAuthScreen(container) {
