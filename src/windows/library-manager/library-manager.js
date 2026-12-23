@@ -14,8 +14,10 @@ let bgvSaveTimeout = null;
 let manifestSaveTimeout = null;
 
 let bumperData = [];
+let interludeData = [];
 let bumperSaveTimeout = null;
 let bumperVirtualList = null;
+let interludeVirtualList = null;
 const imagePreviewCache = new Map();
 
 let numberSoundsData = {};
@@ -117,9 +119,7 @@ class VirtualList {
       this.container.style.overflowY = "hidden";
       if (this.onEmpty) {
         const emptyEl =
-          typeof this.onEmpty === "function"
-            ? this.onEmpty()
-            : this.onEmpty;
+          typeof this.onEmpty === "function" ? this.onEmpty() : this.onEmpty;
         if (typeof emptyEl === "string") {
           this.content.innerHTML = emptyEl;
         } else if (emptyEl) {
@@ -160,15 +160,10 @@ class VirtualList {
     );
     const end = Math.min(
       this.items.length,
-      Math.ceil((scrollTop + clientHeight) / this.itemHeight) +
-        this.overscan,
+      Math.ceil((scrollTop + clientHeight) / this.itemHeight) + this.overscan,
     );
 
-    if (
-      !force &&
-      start === this.renderedStart &&
-      end === this.renderedEnd
-    ) {
+    if (!force && start === this.renderedStart && end === this.renderedEnd) {
       return;
     }
 
@@ -302,12 +297,10 @@ function closeConfirmModal() {
   document.getElementById("confirm-modal").classList.add("hidden");
   confirmCallback = null;
 }
-document
-  .getElementById("modal-confirm-btn")
-  .addEventListener("click", () => {
-    if (confirmCallback) confirmCallback();
-    closeConfirmModal();
-  });
+document.getElementById("modal-confirm-btn").addEventListener("click", () => {
+  if (confirmCallback) confirmCallback();
+  closeConfirmModal();
+});
 
 function triggerEntranceAnimation(element) {
   if (!element) return;
@@ -412,8 +405,7 @@ function renderMainPane() {
   document.getElementById("empty-pane").style.display = "none";
   document.getElementById("main-pane").style.display = "flex";
 
-  document.getElementById("lib-title").value =
-    selectedLib.manifest.title || "";
+  document.getElementById("lib-title").value = selectedLib.manifest.title || "";
   document.getElementById("lib-desc").value =
     selectedLib.manifest.description || "";
   document.getElementById("lib-path").innerText = selectedLib.path;
@@ -421,9 +413,7 @@ function renderMainPane() {
   updateBootVideoDisplay();
 
   const isActive = appData.active === selectedLib.path;
-  const actionContainer = document.getElementById(
-    "active-action-container",
-  );
+  const actionContainer = document.getElementById("active-action-container");
   if (!isActive) {
     actionContainer.innerHTML = `<button class="action-btn success" onclick="setActive()">Set as Active & Reboot</button>`;
   } else {
@@ -431,8 +421,9 @@ function renderMainPane() {
   }
 
   bgvData = selectedLib.manifest.additionalContents?.bgvCategories || [];
-  bumperData =
-    selectedLib.manifest.additionalContents?.bumperImages || [];
+  bumperData = selectedLib.manifest.additionalContents?.bumperImages || [];
+  interludeData =
+    selectedLib.manifest.additionalContents?.interludeImages || [];
   numberSoundsData = normalizeNumberSounds(
     selectedLib.manifest.additionalContents?.numberSounds,
   );
@@ -443,6 +434,7 @@ function renderMainPane() {
   setNumbersStatus("idle");
   renderBgvs();
   renderBumpers();
+  renderInterludeImages();
   renderNumberSounds();
   loadSongs();
 
@@ -460,10 +452,7 @@ function onFlagChange() {
 
 async function chooseBootVideo() {
   if (!selectedLib) return;
-  const res = await ipc.invoke(
-    "libmgr-select-boot-video",
-    selectedLib.path,
-  );
+  const res = await ipc.invoke("libmgr-select-boot-video", selectedLib.path);
 
   if (res?.error) {
     showToast(res.error, "var(--danger)");
@@ -528,6 +517,7 @@ function switchTab(tabId) {
       });
     } else if (tabId === "bumpers") {
       if (bumperVirtualList) bumperVirtualList.updateVisibleRange(true);
+      if (interludeVirtualList) interludeVirtualList.updateVisibleRange(true);
     }
   });
 }
@@ -584,10 +574,7 @@ async function loadSongs() {
   showSongState("scanning");
 
   try {
-    const songs = await ipc.invoke(
-      "libmgr-get-library-contents",
-      targetPath,
-    );
+    const songs = await ipc.invoke("libmgr-get-library-contents", targetPath);
 
     if (token !== activeSongScanToken) return;
 
@@ -685,8 +672,7 @@ function renderSongVirtualList(resetScroll = false) {
   );
   const end = Math.min(
     total,
-    Math.ceil((scrollTop + clientHeight) / SONG_ROW_HEIGHT) +
-      SONG_OVERSCAN,
+    Math.ceil((scrollTop + clientHeight) / SONG_ROW_HEIGHT) + SONG_OVERSCAN,
   );
 
   const fragment = document.createDocumentFragment();
@@ -874,10 +860,7 @@ async function saveManifest() {
     updateSidebarTitle(selectedLib.path, titleVal);
   } else {
     setOverviewStatus("error");
-    console.error(
-      "Manifest Save Error:",
-      res ? res.error : "Unknown error",
-    );
+    console.error("Manifest Save Error:", res ? res.error : "Unknown error");
     showToast(
       `Failed to autosave details: ${res ? res.error : "Unknown error"}`,
       "var(--danger)",
@@ -1066,10 +1049,7 @@ function removeVideoFromCategory(cIdx, vIdx) {
 }
 
 async function addVideoToCategory(idx) {
-  const res = await ipc.invoke(
-    "libmgr-select-bgv-files",
-    selectedLib.path,
-  );
+  const res = await ipc.invoke("libmgr-select-bgv-files", selectedLib.path);
   if (res && res.outsideCount > 0) {
     showToast(
       `${res.outsideCount} ${res.outsideCount > 1 ? "videos" : "video"} must be inside the library folder!`,
@@ -1125,10 +1105,7 @@ async function saveBgvs() {
 }
 
 function destroyBumperVirtualList() {
-  if (
-    bumperVirtualList &&
-    typeof bumperVirtualList.destroy === "function"
-  ) {
+  if (bumperVirtualList && typeof bumperVirtualList.destroy === "function") {
     bumperVirtualList.destroy();
     bumperVirtualList = null;
   }
@@ -1171,16 +1148,15 @@ function closeImagePreviewModal() {
   if (imgEl) imgEl.src = "";
 }
 
-function renderBumpers() {
-  destroyBumperVirtualList();
-  const container = document.getElementById("bumper-list-viewport");
-  if (!container) return;
+function createImageVirtualList(containerId, items, onRemove, emptyText) {
+  const container = document.getElementById(containerId);
+  if (!container) return null;
 
-  bumperVirtualList = new VirtualList({
+  return new VirtualList({
     container: container,
     itemHeight: 52,
     overscan: 4,
-    items: bumperData,
+    items: items,
     renderItem: (imgPath, idx) => {
       const row = document.createElement("div");
       row.className = "bumper-file-row";
@@ -1199,14 +1175,12 @@ function renderBumpers() {
       if (imagePreviewCache.has(fullPath)) {
         img.src = imagePreviewCache.get(fullPath);
       } else {
-        ipc
-          .invoke("libmgr-get-image-preview", fullPath)
-          .then((dataUrl) => {
-            if (dataUrl) {
-              imagePreviewCache.set(fullPath, dataUrl);
-              img.src = dataUrl;
-            }
-          });
+        ipc.invoke("libmgr-get-image-preview", fullPath).then((dataUrl) => {
+          if (dataUrl) {
+            imagePreviewCache.set(fullPath, dataUrl);
+            img.src = dataUrl;
+          }
+        });
       }
 
       thumbBox.appendChild(img);
@@ -1221,7 +1195,7 @@ function renderBumpers() {
       delBtn.className = "bumper-remove-btn";
       delBtn.title = "Remove image";
       delBtn.textContent = "✕";
-      delBtn.onclick = () => removeBumperImage(idx);
+      delBtn.onclick = () => onRemove(idx);
 
       row.appendChild(thumbBox);
       row.appendChild(label);
@@ -1230,8 +1204,34 @@ function renderBumpers() {
       return row;
     },
     onEmpty: () =>
-      `<div class="empty-state" style="padding: 40px">No idle images configured for this library. Click "+ Add Images" to select images.</div>`,
+      `<div class="empty-state" style="padding: 40px">${emptyText}</div>`,
   });
+}
+
+function renderBumpers() {
+  destroyBumperVirtualList();
+  bumperVirtualList = createImageVirtualList(
+    "bumper-list-viewport",
+    bumperData,
+    removeBumperImage,
+    'No idle images configured for this library. Click "+ Add Idle Images" to select images.',
+  );
+}
+
+function renderInterludeImages() {
+  if (
+    interludeVirtualList &&
+    typeof interludeVirtualList.destroy === "function"
+  ) {
+    interludeVirtualList.destroy();
+    interludeVirtualList = null;
+  }
+  interludeVirtualList = createImageVirtualList(
+    "interlude-list-viewport",
+    interludeData,
+    removeInterludeImage,
+    'No interlude images configured for this library. Click "+ Add Interlude Images" to select images.',
+  );
 }
 
 function setBumperStatus(state) {
@@ -1285,10 +1285,7 @@ function flushBumperAutoSave() {
 
 async function addBumperImages() {
   if (!selectedLib) return;
-  const res = await ipc.invoke(
-    "libmgr-select-bumper-images",
-    selectedLib.path,
-  );
+  const res = await ipc.invoke("libmgr-select-bumper-images", selectedLib.path);
 
   if (res && res.outsideCount > 0) {
     showToast(
@@ -1324,11 +1321,50 @@ function removeBumperImage(idx) {
   }
 }
 
+async function addInterludeImages() {
+  if (!selectedLib) return;
+  const res = await ipc.invoke("libmgr-select-bumper-images", selectedLib.path);
+
+  if (res && res.outsideCount > 0) {
+    showToast(
+      `${res.outsideCount} ${res.outsideCount > 1 ? "images" : "image"} must be inside the library folder!`,
+      "var(--danger)",
+    );
+  }
+
+  if (res && res.relativePaths && res.relativePaths.length > 0) {
+    let added = false;
+    res.relativePaths.forEach((p) => {
+      if (!interludeData.includes(p)) {
+        interludeData.push(p);
+        added = true;
+      }
+    });
+    if (added) {
+      renderInterludeImages();
+      queueBumperAutoSave(true);
+    }
+  }
+}
+
+function removeInterludeImage(idx) {
+  if (interludeData && idx >= 0 && idx < interludeData.length) {
+    interludeData.splice(idx, 1);
+    if (interludeVirtualList) {
+      interludeVirtualList.setItems(interludeData, true);
+    } else {
+      renderInterludeImages();
+    }
+    queueBumperAutoSave(true);
+  }
+}
+
 async function saveBumpers() {
   if (!selectedLib) return;
   selectedLib.manifest.additionalContents =
     selectedLib.manifest.additionalContents || {};
   selectedLib.manifest.additionalContents.bumperImages = bumperData;
+  selectedLib.manifest.additionalContents.interludeImages = interludeData;
 
   setBumperStatus("saving");
 
@@ -1347,10 +1383,7 @@ async function saveBumpers() {
     }
   } else {
     setBumperStatus("error");
-    console.error(
-      "Bumper Save Error:",
-      res ? res.error : "Unknown error",
-    );
+    console.error("Bumper Save Error:", res ? res.error : "Unknown error");
     showToast(
       `Failed to autosave Bumper images: ${res ? res.error : "Unknown error"}`,
       "var(--danger)",
@@ -1495,10 +1528,7 @@ function flushNumberSoundsAutoSave() {
 async function chooseNumberSound(digit) {
   if (!selectedLib) return;
 
-  const res = await ipc.invoke(
-    "libmgr-select-number-sound",
-    selectedLib.path,
-  );
+  const res = await ipc.invoke("libmgr-select-number-sound", selectedLib.path);
 
   if (res?.error) {
     showToast(res.error, "var(--danger)");
@@ -1525,10 +1555,7 @@ function clearNumberSound(digit) {
 async function importNumberSounds() {
   if (!selectedLib) return;
 
-  const res = await ipc.invoke(
-    "libmgr-select-number-sounds",
-    selectedLib.path,
-  );
+  const res = await ipc.invoke("libmgr-select-number-sounds", selectedLib.path);
 
   if (res && res.outsideCount > 0) {
     showToast(
@@ -1706,13 +1733,9 @@ async function exportSongbook() {
   });
 
   if (res.pending) {
-    document
-      .getElementById("export-progress-modal")
-      .classList.remove("hidden");
-    document.getElementById("export-phase-text").innerText =
-      "STARTING EXPORT";
-    document.getElementById("export-status-text").innerText =
-      "Initializing...";
+    document.getElementById("export-progress-modal").classList.remove("hidden");
+    document.getElementById("export-phase-text").innerText = "STARTING EXPORT";
+    document.getElementById("export-status-text").innerText = "Initializing...";
     document.getElementById("export-progress-fill").style.width = "0%";
   } else if (!res.success && res.reason !== "canceled") {
     showToast(`Error: ${res.reason}`, "var(--danger)");
@@ -1729,9 +1752,7 @@ ipc.on("songbook-export-progress", (event, data) => {
 });
 
 ipc.on("songbook-export-complete", (event, res) => {
-  document
-    .getElementById("export-progress-modal")
-    .classList.add("hidden");
+  document.getElementById("export-progress-modal").classList.add("hidden");
   if (res.success) {
     showToast("Songbook exported successfully!", "var(--success)");
   } else {
@@ -1766,6 +1787,8 @@ window.removeVideoFromCategory = removeVideoFromCategory;
 window.setActive = setActive;
 window.addBumperImages = addBumperImages;
 window.removeBumperImage = removeBumperImage;
+window.addInterludeImages = addInterludeImages;
+window.removeInterludeImage = removeInterludeImage;
 window.importNumberSounds = importNumberSounds;
 window.chooseNumberSound = chooseNumberSound;
 window.clearNumberSound = clearNumberSound;
