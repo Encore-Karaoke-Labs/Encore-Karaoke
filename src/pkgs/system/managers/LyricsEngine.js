@@ -1,3 +1,4 @@
+import NetworkingUtility from "../../../libs/networkingUtility.js";
 import Romanizer from "../../../modules/Romanizer.js";
 
 const INTERLUDE_TIPS = [
@@ -212,6 +213,10 @@ export default class LyricsEngine {
     this.asianRegex =
       /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]/;
     this.tempTips = structuredClone(INTERLUDE_TIPS);
+    this._interludeImageToken = 0;
+    this._lastInterludeImagePath = null;
+    this._interludeImageBag = [];
+    this._interludeImageBagKey = null;
 
     this.lyricsCtx = null;
     this.lyricsRafId = null;
@@ -294,11 +299,13 @@ export default class LyricsEngine {
     if (this.ctx.state.isInterludeActive) {
       this.ctx.state.isInterludeActive = false;
       this.ctx.dom.interludeOverlay.classOff("visible");
+      this.hideInterludeImage();
       this.ctx.dom.lyricsCanvas.styleJs({ opacity: "1" });
       this.ctx.dom.lyricsCanvas.classOff("interlude-hidden");
       if (this.ctx.dom.interludeProgress)
         this.ctx.dom.interludeProgress.styleJs({ width: "0%" });
     }
+    this.hideInterludeImage();
 
     if (this.remoteTimeRafId) cancelAnimationFrame(this.remoteTimeRafId);
     this.remoteTimeRafId = null;
@@ -344,17 +351,113 @@ export default class LyricsEngine {
     this.countdowns = [];
   }
 
-  isInterludeBoxHidden() {
-    return Boolean(this.ctx.config.videoConfig?.hideInterludeBox);
+  hideInterludeImage() {
+    this._interludeImageToken++;
+    const img = this.ctx.dom.interludeImage;
+    if (img) img.classOff("visible");
+  }
+
+  pickInterludeImage(paths) {
+    const key = paths.join("\n");
+    if (this._interludeImageBagKey !== key) {
+      this._interludeImageBagKey = key;
+      this._interludeImageBag = [];
+      this._lastInterludeImagePath = null;
+    }
+
+    if (this._interludeImageBag.length === 0) {
+      const bag = [...paths];
+      for (let i = bag.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [bag[i], bag[j]] = [bag[j], bag[i]];
+      }
+      if (bag.length > 1 && bag[0] === this._lastInterludeImagePath) {
+        [bag[0], bag[1]] = [bag[1], bag[0]];
+      }
+      this._interludeImageBag = bag;
+    }
+
+    return this._interludeImageBag.shift();
+  }
+
+  hasInterludeImages() {
+    const paths =
+      this.ctx.root.library?.libraryInfo?.manifest?.additionalContents
+        ?.interludeImages;
+    return Array.isArray(paths) && paths.some((p) => p);
+  }
+
+  async showInterludeImage() {
+    const img = this.ctx.dom.interludeImage;
+    if (!img) return;
+    if (this.getInterludeDisplay() !== "image") {
+      this.hideInterludeImage();
+      return;
+    }
+
+    const libraryInfo = this.ctx.root.library?.libraryInfo;
+    const rawPaths = libraryInfo?.manifest?.additionalContents?.interludeImages;
+    const paths = Array.isArray(rawPaths)
+      ? [...new Set(rawPaths.filter((p) => typeof p === "string" && p))]
+      : [];
+    if (paths.length === 0) {
+      this.hideInterludeImage();
+      return;
+    }
+
+    const chosen = this.pickInterludeImage(paths);
+    this._lastInterludeImagePath = chosen;
+
+    const token = ++this._interludeImageToken;
+    const base = String(libraryInfo.path || "")
+      .replace(/\\/g, "/")
+      .replace(/\/+$/, "");
+    const rel = String(chosen).replace(/\\/g, "/").replace(/^\/+/, "");
+    let imageUrl = null;
+    try {
+      imageUrl = await NetworkingUtility.getFileLink(`${base}/${rel}`);
+    } catch (err) {
+      console.warn("[LyricsEngine] Could not resolve interlude image:", err);
+    }
+
+    if (token !== this._interludeImageToken) return;
+    if (!this.ctx.state.isInterludeActive) return;
+    if (this.getInterludeDisplay() !== "image") return;
+    if (imageUrl) {
+      img.attr({ src: imageUrl.href });
+      img.classOn("visible");
+    }
+  }
+
+  getInterludeDisplay() {
+    const display = this.ctx.config.videoConfig?.interludeDisplay;
+    if (display === "box" || display === "image" || display === "none") {
+      return display;
+    }
+    if (this.ctx.config.videoConfig?.hideInterludeBox) return "none";
+    return this.hasInterludeImages() ? "image" : "box";
   }
 
   /**
-   * Shows or hides the Interlude box to match the current setting and state.
+   * Returns the mode to show now.
    */
-  applyInterludeBoxVisibility() {
+  getActiveInterludeDisplay() {
+    const mode = this.getInterludeDisplay();
+    if (mode === "image" && !this.hasInterludeImages()) return "box";
+    return mode;
+  }
+
+  /**
+   * Shows or hides the Interlude box/image to match the current setting
+   * and state.
+   */
+  applyInterludeVisibility() {
     const overlay = this.ctx.dom.interludeOverlay;
     if (!overlay) return;
-    if (this.ctx.state.isInterludeActive && !this.isInterludeBoxHidden()) {
+    const mode = this.getActiveInterludeDisplay();
+    const active = this.ctx.state.isInterludeActive;
+
+    if (active && mode === "box") {
       const tipEl = this.ctx.dom.interludeTipBox?.elm;
       if (tipEl && !tipEl.textContent.trim()) {
         const tip =
@@ -367,6 +470,12 @@ export default class LyricsEngine {
       overlay.classOn("visible");
     } else {
       overlay.classOff("visible");
+    }
+
+    if (active && mode === "image") {
+      this.showInterludeImage();
+    } else {
+      this.hideInterludeImage();
     }
   }
 
@@ -2954,23 +3063,14 @@ export default class LyricsEngine {
         if (inInterlude) {
           if (!this.ctx.state.isInterludeActive) {
             this.ctx.state.isInterludeActive = true;
-            const hideBox = this.isInterludeBoxHidden();
-            if (!hideBox) {
-              const tip =
-                this.tempTips[Math.floor(Math.random() * this.tempTips.length)];
-              this.ctx.dom.interludeTipBox.text(tip);
-              this.tempTips.splice(this.tempTips.indexOf(tip), 1);
-              if (this.tempTips.length === 0)
-                this.tempTips = structuredClone(INTERLUDE_TIPS);
-            }
-            this.applyInterludeBoxVisibility();
+            this.applyInterludeVisibility();
             this.ctx.dom.lyricsCanvas
               .classOn("interlude-hidden")
               .styleJs({ opacity: "0" });
             this.broadcastOverlayLyrics();
           }
 
-          if (!this.isInterludeBoxHidden()) {
+          if (this.getActiveInterludeDisplay() === "box") {
             const interludeDuration = inInterlude.end - inInterlude.start;
             const interludeProgress =
               interludeDuration > 0
@@ -2996,6 +3096,7 @@ export default class LyricsEngine {
               this.requestCanvasCacheUpdate = true;
             }
             this.ctx.dom.interludeOverlay.classOff("visible");
+            this.hideInterludeImage();
             this.ctx.dom.lyricsCanvas.classOff("interlude-hidden");
             if (this.ctx.dom.interludeProgress)
               this.ctx.dom.interludeProgress.styleJs({ width: "0%" });
