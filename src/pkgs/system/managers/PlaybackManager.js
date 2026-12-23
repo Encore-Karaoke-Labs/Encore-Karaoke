@@ -608,6 +608,7 @@ export default class PlaybackManager {
     dom.introMeta.clear();
     this.resetIntroArtwork();
     dom.interludeOverlay.classOff("visible");
+    if (dom.interludeImage) dom.interludeImage.classOff("visible");
     state.isInterludeActive = false;
     dom.formatIndicator.styleJs({ opacity: "0" });
 
@@ -1157,6 +1158,7 @@ export default class PlaybackManager {
 
     state.isInterludeActive = false;
     if (dom.interludeOverlay) dom.interludeOverlay.classOff("visible");
+    if (dom.interludeImage) dom.interludeImage.classOff("visible");
     if (dom.lyricsCanvas)
       dom.lyricsCanvas.styleJs({ opacity: "1", pointerEvents: "all" });
     if (this.ctx.root.lyrics) this.ctx.root.lyrics.reset();
