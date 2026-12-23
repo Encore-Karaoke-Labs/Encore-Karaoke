@@ -13,8 +13,7 @@
   font-family: "Rajdhani";
   font-style: normal;
   font-weight: 500;
-  src: url("static/assets/fonts/rajdhani-v17-latin-500.woff2")
-    format("woff2");
+  src: url("static/assets/fonts/rajdhani-v17-latin-500.woff2") format("woff2");
 }
 /* rajdhani-600 - latin */
 @font-face {
@@ -22,8 +21,7 @@
   font-family: "Rajdhani";
   font-style: normal;
   font-weight: 600;
-  src: url("static/assets/fonts/rajdhani-v17-latin-600.woff2")
-    format("woff2");
+  src: url("static/assets/fonts/rajdhani-v17-latin-600.woff2") format("woff2");
 }
 /* rajdhani-700 - latin */
 @font-face {
@@ -31,8 +29,7 @@
   font-family: "Rajdhani";
   font-style: normal;
   font-weight: 700;
-  src: url("static/assets/fonts/rajdhani-v17-latin-700.woff2")
-    format("woff2");
+  src: url("static/assets/fonts/rajdhani-v17-latin-700.woff2") format("woff2");
 }
 
 :root {
@@ -734,6 +731,49 @@ textarea:focus {
   color: #ff7777;
 }
 
+.image-tab {
+  overflow: hidden;
+  gap: 18px;
+}
+
+.image-section {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  gap: 10px;
+}
+
+.image-section-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.image-section-heading h3 {
+  margin: 0;
+  font-family: "Rajdhani", sans-serif;
+  font-size: 1.2rem;
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: var(--accent);
+}
+
+.image-section-heading p {
+  margin: 2px 0 0;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
+
+.image-list-viewport {
+  padding: 0;
+  position: relative;
+  overflow-y: auto;
+  min-height: 0;
+}
+
 .toast {
   position: fixed;
   bottom: 20px;
@@ -998,4 +1038,3 @@ textarea:focus {
   font-size: 0.95rem;
   flex-shrink: 0;
 }
-
