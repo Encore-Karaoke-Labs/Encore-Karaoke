@@ -740,6 +740,10 @@ export default class UIManager {
       .appendTo(introRight);
 
     // Interlude
+    dom.interludeImage = new Html("img")
+      .classOn("interlude-image")
+      .attr({ alt: "" })
+      .appendTo(wrapper);
     dom.interludeOverlay = new Html("div")
       .classOn("interlude-overlay")
       .appendTo(wrapper);
@@ -2684,17 +2688,15 @@ export default class UIManager {
     <span class="customizer-arrow">▶</span>
   `);
 
-        valArea.elm
-          .querySelectorAll(".customizer-arrow")
-          .forEach((arrowEl) => {
-            arrowEl.addEventListener("click", (ev) => {
-              ev.stopPropagation();
-              state.lyricCustomizerIndex = idx;
-              this.adjustLyricCustomizer(
-                arrowEl.textContent.includes("◀") ? -1 : 1,
-              );
-            });
+        valArea.elm.querySelectorAll(".customizer-arrow").forEach((arrowEl) => {
+          arrowEl.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            state.lyricCustomizerIndex = idx;
+            this.adjustLyricCustomizer(
+              arrowEl.textContent.includes("◀") ? -1 : 1,
+            );
           });
+        });
       } else {
         row.on("click", () => {
           state.lyricCustomizerIndex = idx;
@@ -2762,8 +2764,7 @@ export default class UIManager {
       let currentIdx = order.indexOf(current);
       if (currentIdx === -1) currentIdx = 0;
       const step = dir < 0 ? -1 : 1;
-      const next =
-        order[(currentIdx + step + order.length) % order.length];
+      const next = order[(currentIdx + step + order.length) % order.length];
       state.lyricAlignment = next;
       this.ctx.config.videoConfig.lyricAlignment = next;
       window.config?.setItem?.("videoConfig.lyricAlignment", next);
