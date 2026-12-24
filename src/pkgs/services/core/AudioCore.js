@@ -24,7 +24,6 @@ export class ForteAudioCore {
     try {
       this.context = new (window.AudioContext || window.webkitAudioContext)({
         latencyHint: "interactive",
-        sampleRate: 44100,
       });
 
       // Load specific custom audio processors
