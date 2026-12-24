@@ -76,9 +76,7 @@
             Background Videos
           </button>
           <button class="tab-btn" onclick="switchTab('bumpers')">Images</button>
-          <button class="tab-btn" onclick="switchTab('numbers')">
-            Numbers
-          </button>
+          <button class="tab-btn" onclick="switchTab('sounds')">Sounds</button>
         </div>
 
         <div id="tab-overview" class="tab-content active">
@@ -304,24 +302,54 @@
           </div>
         </div>
 
-        <div id="tab-numbers" class="tab-content">
+        <div id="tab-sounds" class="tab-content">
           <div class="pane-header-bar">
             <p class="pane-header-desc">
-              Assign custom keypad sounds for digits 0-9. Files must be located
-              inside the library folder.
+              Customize the sounds played for score results and keypad numbers.
+              Files must be located inside the library folder.
             </p>
             <div class="pane-header-actions">
               <div class="autosave-status-container">
-                <span id="numbers-status" class="autosave-status"
+                <span id="sounds-status" class="autosave-status"
                   >AUTOSAVED</span
                 >
               </div>
-              <button onclick="importNumberSounds()" class="action-btn outline">
+            </div>
+          </div>
+
+          <div class="sounds-section">
+            <div class="sounds-section-header">
+              <div class="sounds-section-heading">
+                <h3>FANFARES AND NARRATIONS</h3>
+                <p>Assign fanfare and narration sounds to each score range.</p>
+              </div>
+              <button
+                type="button"
+                onclick="addScoreRange()"
+                class="action-btn outline"
+              >
+                + Add Range
+              </button>
+            </div>
+            <div class="score-ranges-list" id="score-ranges-list"></div>
+          </div>
+
+          <div class="sounds-section">
+            <div class="sounds-section-header">
+              <div class="sounds-section-heading">
+                <h3>NUMBER SOUNDS</h3>
+                <p>Assign custom keypad sounds for digits 0-9.</p>
+              </div>
+              <button
+                type="button"
+                onclick="importNumberSounds()"
+                class="action-btn outline"
+              >
                 + Import Sounds
               </button>
             </div>
+            <div class="number-sounds-list" id="number-sounds-list"></div>
           </div>
-          <div class="number-sounds-list" id="number-sounds-list"></div>
         </div>
       </div>
 

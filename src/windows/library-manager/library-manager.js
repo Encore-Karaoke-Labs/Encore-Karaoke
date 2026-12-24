@@ -21,7 +21,8 @@ let interludeVirtualList = null;
 const imagePreviewCache = new Map();
 
 let numberSoundsData = {};
-let numberSoundsSaveTimeout = null;
+let scoreRangesData = [];
+let soundsSaveTimeout = null;
 
 let songIndex = []; // Pre-normalized array of { raw: string, lower: string }
 let filteredIndices = null; // Int array of matched indices in songIndex, null = all
@@ -427,14 +428,19 @@ function renderMainPane() {
   numberSoundsData = normalizeNumberSounds(
     selectedLib.manifest.additionalContents?.numberSounds,
   );
+  scoreRangesData = normalizeScoreRanges(
+    selectedLib.manifest.additionalContents?.scoreRanges,
+    selectedLib.manifest.additionalContents?.scoreNarrations,
+  );
   renderFlags();
   setOverviewStatus("idle");
   setBgvStatus("idle");
   setBumperStatus("idle");
-  setNumbersStatus("idle");
+  setSoundsStatus("idle");
   renderBgvs();
   renderBumpers();
   renderInterludeImages();
+  renderScoreRanges();
   renderNumberSounds();
   loadSongs();
 
@@ -495,7 +501,7 @@ function switchTab(tabId) {
   if (clickedBtn) {
     clickedBtn.classList.add("active");
   } else {
-    const tabNames = ["overview", "songs", "bgvs", "bumpers", "numbers"];
+    const tabNames = ["overview", "songs", "bgvs", "bumpers", "sounds"];
     const idx = tabNames.indexOf(tabId);
     if (idx !== -1 && tabButtons[idx]) {
       tabButtons[idx].classList.add("active");
@@ -997,7 +1003,7 @@ function flushAllAutoSaves() {
   flushManifestAutoSave();
   flushBgvAutoSave();
   flushBumperAutoSave();
-  flushNumberSoundsAutoSave();
+  flushSoundsAutoSave();
 }
 
 function addBgvCategory() {
@@ -1391,6 +1397,196 @@ async function saveBumpers() {
   }
 }
 
+function clampScoreValue(value) {
+  const numeric = Math.round(Number(value));
+  if (!Number.isFinite(numeric)) return 0;
+  return Math.max(0, Math.min(100, numeric));
+}
+
+function normalizeScoreRanges(rawRanges, legacyNarrations) {
+  const parseEntry = (entry, fallbackNarration, keepEmpty) => {
+    if (!entry || typeof entry !== "object") return null;
+    let min = clampScoreValue(entry.min);
+    let max = clampScoreValue(entry.max);
+    if (min > max) [min, max] = [max, min];
+
+    const fanfare =
+      typeof entry.fanfare === "string" && entry.fanfare.trim()
+        ? entry.fanfare.trim()
+        : "";
+    const narrationValue =
+      typeof entry.narration === "string" ? entry.narration : fallbackNarration;
+    const narration =
+      typeof narrationValue === "string" && narrationValue.trim()
+        ? narrationValue.trim()
+        : "";
+
+    if (!keepEmpty && !fanfare && !narration) return null;
+    return { min, max, fanfare, narration };
+  };
+
+  const ranges = [];
+  if (Array.isArray(rawRanges)) {
+    rawRanges.forEach((entry) => {
+      const parsed = parseEntry(entry, undefined, true);
+      if (parsed) ranges.push(parsed);
+    });
+  }
+
+  if (ranges.length === 0 && Array.isArray(legacyNarrations)) {
+    legacyNarrations.forEach((entry) => {
+      const parsed = parseEntry(
+        { min: entry?.min, max: entry?.max },
+        entry?.file,
+        false,
+      );
+      if (parsed) ranges.push(parsed);
+    });
+  }
+
+  return ranges;
+}
+
+function renderScoreRanges() {
+  const container = document.getElementById("score-ranges-list");
+  if (!container) return;
+
+  container.innerHTML = "";
+
+  if (scoreRangesData.length === 0) {
+    container.innerHTML = `
+      <div class="sounds-empty">
+        No custom score ranges. Default fanfares and narrations play for each
+        score tier.
+      </div>
+    `;
+    return;
+  }
+
+  scoreRangesData.forEach((range, idx) => {
+    const card = document.createElement("div");
+    card.className = "score-range-card";
+
+    const fanfare = range.fanfare || "";
+    const narration = range.narration || "";
+    const renderSlot = (kind, label, hint, value) => `
+      <div class="score-sound-slot">
+        <div class="score-sound-slot-head">
+          <span class="score-sound-slot-label">${label}</span>
+          <span class="score-sound-kind">${hint}</span>
+        </div>
+        <div class="score-sound-path ${value ? "" : "is-default"}" title="${escapeHtml(value || `Internal default ${kind}`)}">
+          ${value ? escapeHtml(value) : "Internal default"}
+        </div>
+        <div class="score-sound-actions">
+          <button type="button" class="action-btn outline" onclick="chooseScoreSound(${idx}, '${kind}')">
+            ${value ? "Replace" : "Select"}
+          </button>
+          ${
+            value
+              ? `<button type="button" class="action-btn danger" onclick="clearScoreSound(${idx}, '${kind}')">Clear</button>`
+              : ""
+          }
+        </div>
+      </div>
+    `;
+
+    card.innerHTML = `
+      <div class="score-range-bounds">
+        <div class="score-range-bound">
+          <span class="score-range-bound-label">MIN</span>
+          <input type="number" min="0" max="100" value="${range.min}" onchange="updateScoreRange(${idx}, 'min', this.value)" />
+        </div>
+        <span class="score-range-sep">–</span>
+        <div class="score-range-bound">
+          <span class="score-range-bound-label">MAX</span>
+          <input type="number" min="0" max="100" value="${range.max}" onchange="updateScoreRange(${idx}, 'max', this.value)" />
+        </div>
+        <button type="button" class="action-btn danger score-range-remove" onclick="removeScoreRange(${idx})">
+          Remove
+        </button>
+      </div>
+      <div class="score-range-slots">
+        ${renderSlot("fanfare", "FANFARE", "MIDI or audio", fanfare)}
+        ${renderSlot("narration", "NARRATION", "Audio", narration)}
+      </div>
+    `;
+
+    container.appendChild(card);
+  });
+}
+
+function addScoreRange() {
+  let min = 0;
+  let max = 100;
+  if (scoreRangesData.length > 0) {
+    const lastMax = Math.max(...scoreRangesData.map((range) => range.max));
+    if (lastMax < 100) {
+      min = lastMax + 1;
+      max = 100;
+    }
+  }
+  scoreRangesData.push({ min, max, fanfare: "", narration: "" });
+  renderScoreRanges();
+  queueSoundsAutoSave(true);
+}
+
+function updateScoreRange(idx, field, rawValue) {
+  const range = scoreRangesData[idx];
+  if (!range) return;
+
+  const value = clampScoreValue(rawValue);
+  if (field === "min") {
+    range.min = value;
+    if (range.max < value) range.max = value;
+  } else {
+    range.max = value;
+    if (range.min > value) range.min = value;
+  }
+
+  renderScoreRanges();
+  queueSoundsAutoSave(false);
+}
+
+function removeScoreRange(idx) {
+  if (idx < 0 || idx >= scoreRangesData.length) return;
+  scoreRangesData.splice(idx, 1);
+  renderScoreRanges();
+  queueSoundsAutoSave(true);
+}
+
+async function chooseScoreSound(idx, kind) {
+  const range = scoreRangesData[idx];
+  if (!selectedLib || !range) return;
+
+  const res = await ipc.invoke("libmgr-select-score-sound", {
+    folderPath: selectedLib.path,
+    kind,
+  });
+
+  if (res?.error) {
+    showToast(res.error, "var(--danger)");
+    return;
+  }
+
+  if (!res?.relativePath) return;
+
+  range[kind] = res.relativePath;
+  renderScoreRanges();
+  queueSoundsAutoSave(true);
+  showToast(`Score ${kind} updated.`, "var(--success)");
+}
+
+function clearScoreSound(idx, kind) {
+  const range = scoreRangesData[idx];
+  if (!range) return;
+
+  range[kind] = "";
+  renderScoreRanges();
+  queueSoundsAutoSave(true);
+  showToast(`Score ${kind} reset to default.`, "var(--text-muted)");
+}
+
 function normalizeNumberSounds(raw) {
   const normalized = {};
 
@@ -1476,8 +1672,8 @@ function renderNumberSounds() {
   }
 }
 
-function setNumbersStatus(state) {
-  const el = document.getElementById("numbers-status");
+function setSoundsStatus(state) {
+  const el = document.getElementById("sounds-status");
   if (!el) return;
   if (state === "saving") {
     el.style.color = "var(--accent)";
@@ -1500,28 +1696,28 @@ function setNumbersStatus(state) {
   }
 }
 
-function queueNumberSoundsAutoSave(immediate = false) {
-  if (numberSoundsSaveTimeout) {
-    clearTimeout(numberSoundsSaveTimeout);
-    numberSoundsSaveTimeout = null;
+function queueSoundsAutoSave(immediate = false) {
+  if (soundsSaveTimeout) {
+    clearTimeout(soundsSaveTimeout);
+    soundsSaveTimeout = null;
   }
 
   if (immediate) {
-    saveNumberSounds();
+    saveSounds();
   } else {
-    setNumbersStatus("saving");
-    numberSoundsSaveTimeout = setTimeout(() => {
-      numberSoundsSaveTimeout = null;
-      saveNumberSounds();
+    setSoundsStatus("saving");
+    soundsSaveTimeout = setTimeout(() => {
+      soundsSaveTimeout = null;
+      saveSounds();
     }, 600);
   }
 }
 
-function flushNumberSoundsAutoSave() {
-  if (numberSoundsSaveTimeout) {
-    clearTimeout(numberSoundsSaveTimeout);
-    numberSoundsSaveTimeout = null;
-    saveNumberSounds();
+function flushSoundsAutoSave() {
+  if (soundsSaveTimeout) {
+    clearTimeout(soundsSaveTimeout);
+    soundsSaveTimeout = null;
+    saveSounds();
   }
 }
 
@@ -1539,7 +1735,7 @@ async function chooseNumberSound(digit) {
 
   numberSoundsData[String(digit)] = res.relativePath;
   renderNumberSounds();
-  queueNumberSoundsAutoSave(true);
+  queueSoundsAutoSave(true);
   showToast(`Number ${digit} sound updated.`, "var(--success)");
 }
 
@@ -1548,7 +1744,7 @@ function clearNumberSound(digit) {
 
   delete numberSoundsData[String(digit)];
   renderNumberSounds();
-  queueNumberSoundsAutoSave(true);
+  queueSoundsAutoSave(true);
   showToast(`Number ${digit} sound reset to default.`, "var(--text-muted)");
 }
 
@@ -1593,7 +1789,7 @@ async function importNumberSounds() {
 
   if (imported > 0) {
     renderNumberSounds();
-    queueNumberSoundsAutoSave(true);
+    queueSoundsAutoSave(true);
   }
 
   if (imported === 0) {
@@ -1610,7 +1806,7 @@ async function importNumberSounds() {
   );
 }
 
-async function saveNumberSounds() {
+async function saveSounds() {
   if (!selectedLib) return;
 
   selectedLib.manifest.additionalContents =
@@ -1624,7 +1820,36 @@ async function saveNumberSounds() {
     delete selectedLib.manifest.additionalContents.numberSounds;
   }
 
-  setNumbersStatus("saving");
+  const scoreRanges = scoreRangesData.map((range) => {
+    const entry = {
+      min: clampScoreValue(range.min),
+      max: clampScoreValue(range.max),
+    };
+    if (range.fanfare) entry.fanfare = range.fanfare;
+    if (range.narration) entry.narration = range.narration;
+    return entry;
+  });
+
+  if (scoreRanges.length > 0) {
+    selectedLib.manifest.additionalContents.scoreRanges = scoreRanges;
+  } else {
+    delete selectedLib.manifest.additionalContents.scoreRanges;
+  }
+
+  const legacyNarrations = scoreRanges
+    .filter((range) => range.narration)
+    .map((range) => ({
+      min: range.min,
+      max: range.max,
+      file: range.narration,
+    }));
+  if (legacyNarrations.length > 0) {
+    selectedLib.manifest.additionalContents.scoreNarrations = legacyNarrations;
+  } else {
+    delete selectedLib.manifest.additionalContents.scoreNarrations;
+  }
+
+  setSoundsStatus("saving");
 
   const res = await ipc.invoke("libmgr-update-manifest", {
     folderPath: selectedLib.path,
@@ -1632,7 +1857,7 @@ async function saveNumberSounds() {
   });
 
   if (res && res.success) {
-    setNumbersStatus("saved");
+    setSoundsStatus("saved");
     const libInConfig = appData.libraries.find(
       (l) => l.path === selectedLib.path,
     );
@@ -1640,13 +1865,10 @@ async function saveNumberSounds() {
       libInConfig.manifest = selectedLib.manifest;
     }
   } else {
-    setNumbersStatus("error");
-    console.error(
-      "Number Sounds Save Error:",
-      res ? res.error : "Unknown error",
-    );
+    setSoundsStatus("error");
+    console.error("Sounds Save Error:", res ? res.error : "Unknown error");
     showToast(
-      `Failed to autosave number sounds: ${res ? res.error : "Unknown error"}`,
+      `Failed to autosave sounds: ${res ? res.error : "Unknown error"}`,
       "var(--danger)",
     );
   }
@@ -1699,9 +1921,9 @@ function confirmRemoveLibrary() {
     clearTimeout(bumperSaveTimeout);
     bumperSaveTimeout = null;
   }
-  if (numberSoundsSaveTimeout) {
-    clearTimeout(numberSoundsSaveTimeout);
-    numberSoundsSaveTimeout = null;
+  if (soundsSaveTimeout) {
+    clearTimeout(soundsSaveTimeout);
+    soundsSaveTimeout = null;
   }
   openConfirmModal(
     "REMOVE LIBRARY",
@@ -1792,5 +2014,10 @@ window.removeInterludeImage = removeInterludeImage;
 window.importNumberSounds = importNumberSounds;
 window.chooseNumberSound = chooseNumberSound;
 window.clearNumberSound = clearNumberSound;
+window.addScoreRange = addScoreRange;
+window.updateScoreRange = updateScoreRange;
+window.removeScoreRange = removeScoreRange;
+window.chooseScoreSound = chooseScoreSound;
+window.clearScoreSound = clearScoreSound;
 
 loadData();
