@@ -958,9 +958,9 @@ export class FortePlayback {
     if (delta > 0.1) delta = 0.1;
     this.state.playback.lastFrameTime = now;
 
-    const engineState = this.getPlaybackState();
-    const engineTime = engineState.currentTime;
-    const duration = engineState.duration;
+    const clockState = this.getPlaybackClockState();
+    const engineTime = clockState.currentTime;
+    const duration = clockState.duration;
     const audibleTime = Math.max(
       0,
       engineTime - this.audioCore.getPitchShiftLatency(),
@@ -2454,6 +2454,30 @@ export class FortePlayback {
     );
     this.audioCore.applyPitchShiftLatencyCompensation();
     return this.state.playback.isChorusEnabled;
+  }
+
+  /**
+   * Returns clock fields for the per-frame timing loop.
+   *
+   * @returns {{status:string, currentTime:number, duration:number}}
+   */
+  getPlaybackClockState() {
+    let duration = 0;
+    let currentTime = 0;
+
+    if (this.state.playback.isMidi && this.state.playback.sequencer) {
+      duration = this.state.playback.sequencer.duration || 0;
+      currentTime = this.state.playback.sequencer.currentTime || 0;
+    } else if (this.audioElement) {
+      duration = this.audioElement.duration || 0;
+      currentTime = this.audioElement.currentTime || 0;
+    }
+
+    return {
+      status: this.state.playback.status,
+      currentTime: Math.min(currentTime, duration),
+      duration,
+    };
   }
 
   /**
