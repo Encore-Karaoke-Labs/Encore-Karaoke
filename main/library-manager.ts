@@ -179,6 +179,7 @@ export function registerLibraryManagerIpc(): void {
             bumperImages: [],
             interludeImages: [],
             numberSounds: {},
+            scoreRanges: [],
           },
         };
         fs.writeFileSync(
@@ -459,6 +460,73 @@ export function registerLibraryManagerIpc(): void {
       }
 
       return { relativePaths, outsideCount };
+    },
+  );
+
+  ipcMain.handle(
+    "libmgr-select-score-sound",
+    async (
+      event: IpcMainInvokeEvent,
+      payload: { folderPath: string; kind?: "fanfare" | "narration" },
+    ): Promise<{ relativePath?: string; error?: string }> => {
+      const win = BrowserWindow.fromWebContents(event.sender);
+      if (!win) return { error: "Window not found." };
+
+      const folderPath = payload?.folderPath || "";
+      const kind = payload?.kind === "narration" ? "narration" : "fanfare";
+      const audioExtensions = [
+        "wav",
+        "mp3",
+        "ogg",
+        "m4a",
+        "flac",
+        "aac",
+        "opus",
+        "webm",
+      ];
+      const midiExtensions = ["mid", "midi", "kar"];
+      const allowedExtensions =
+        kind === "fanfare"
+          ? [...audioExtensions, ...midiExtensions]
+          : audioExtensions;
+
+      const result = await dialog.showOpenDialog(win, {
+        title:
+          kind === "fanfare"
+            ? "Select Score Fanfare"
+            : "Select Score Narration",
+        defaultPath: folderPath,
+        properties: ["openFile"],
+        filters: [
+          {
+            name: kind === "fanfare" ? "MIDI or Audio Files" : "Audio Files",
+            extensions: allowedExtensions,
+          },
+          { name: "All Files", extensions: ["*"] },
+        ],
+      });
+
+      if (result.canceled || result.filePaths.length === 0) return {};
+
+      const selectedFile = result.filePaths[0];
+      const ext = path.extname(selectedFile).toLowerCase().replace(".", "");
+      if (!allowedExtensions.includes(ext)) {
+        return {
+          error:
+            kind === "fanfare"
+              ? "The score fanfare must be a MIDI or audio file."
+              : "The score narration must be an audio file.",
+        };
+      }
+
+      const relativePath = toRelativeLibraryPath(selectedFile, folderPath);
+      if (!relativePath) {
+        return {
+          error: `The score ${kind} must be located inside the library folder!`,
+        };
+      }
+
+      return { relativePath };
     },
   );
 

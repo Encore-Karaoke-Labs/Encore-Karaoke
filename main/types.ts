@@ -78,6 +78,19 @@ export interface LibraryFlags {
   [key: string]: unknown;
 }
 
+export interface ScoreRangeEntry {
+  min: number;
+  max: number;
+  fanfare?: string;
+  narration?: string;
+}
+
+export interface ScoreNarrationEntry {
+  min: number;
+  max: number;
+  file?: string;
+}
+
 export interface LibraryManifest {
   title: string;
   description?: string;
@@ -89,6 +102,8 @@ export interface LibraryManifest {
     soundFont?: string;
     bootVideo?: string;
     numberSounds?: Record<string, string> | string[];
+    scoreRanges?: ScoreRangeEntry[];
+    scoreNarrations?: ScoreNarrationEntry[];
   };
   [key: string]: unknown;
 }
