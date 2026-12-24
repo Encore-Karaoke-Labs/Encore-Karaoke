@@ -18,3 +18,24 @@
 @import "./styles/account.css";
 @import "./styles/stream.css";
 @import "./styles/modals.css";
+
+@media (pointer: coarse) {
+  .help-screen-overlay,
+  .mixer-modal,
+  .lyric-customizer-window,
+  .standby-screen,
+  .temp-dialog,
+  .song-list-header,
+  .queue-window,
+  .recordings-modal,
+  .rec-delete-overlay,
+  .session-modal,
+  .chat-message,
+  .setup-container,
+  .setup-dialog-overlay,
+  .setup-manual-calib-overlay,
+  .stream-modal {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}

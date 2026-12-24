@@ -13,8 +13,8 @@ export const DISCORD_PROTOCOL_PREFIX = `discord-${DISCORD_CLIENT_ID}`;
 export const platformHints = parsePlatformHints(process.argv);
 
 export const versionInformation: VersionInformation = {
-  number: "1.19.0",
-  channel: platformHints.embedded ? "EMBEDDED" : "BETA",
+  number: "1.20.0",
+  channel: platformHints.embedded ? "EMBEDDED" : "RELEASE",
   codename: "Pisces",
 };
 
