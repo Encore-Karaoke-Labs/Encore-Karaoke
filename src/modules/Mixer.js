@@ -735,7 +735,7 @@ export class MixerModule {
    * Starts the audio level metering for mic and music channels.
    */
   _startMeters() {
-    if (!this.meterCtx) {
+    if (!this.meterCtx || this.meterCtx.state === "closed") {
       this.meterCtx = new (window.AudioContext || window.webkitAudioContext)();
       this.micAnalyser = this.meterCtx.createAnalyser();
       this.musicAnalyser = this.meterCtx.createAnalyser();
@@ -746,6 +746,9 @@ export class MixerModule {
       this.micMeterLevel = 0;
       this.musicMeterLevel = 0;
       this.sessionMeterLevel = 0;
+      this._lastMicMeter = null;
+      this._lastMusicMeter = null;
+      this._lastSessionMeter = null;
       try {
         const micStream = this.Forte.getMicAudioStream();
         if (micStream && micStream.active)
@@ -779,43 +782,84 @@ export class MixerModule {
         newMicLevel >= this.micMeterLevel
           ? newMicLevel
           : Math.max(newMicLevel, this.micMeterLevel * DECAY_RATE);
-      if (this.micFader && this.micFader.vuFill)
+      const micMeterRounded = Math.round(this.micMeterLevel * 10) / 10;
+      if (
+        this.micFader &&
+        this.micFader.vuFill &&
+        this._lastMicMeter !== micMeterRounded
+      ) {
         // Replaced `height:` with a dynamic `clipPath:`
         this.micFader.vuFill.styleJs({
           clipPath: `inset(${100 - this.micMeterLevel}% 0 0 0)`,
         });
+        this._lastMicMeter = micMeterRounded;
+      }
 
       let newMusicLevel = calcLevel(this.musicAnalyser, this.state.musicGain);
       this.musicMeterLevel =
         newMusicLevel >= this.musicMeterLevel
           ? newMusicLevel
           : Math.max(newMusicLevel, this.musicMeterLevel * DECAY_RATE);
-      if (this.musicFader && this.musicFader.vuFill)
+      const musicMeterRounded = Math.round(this.musicMeterLevel * 10) / 10;
+      if (
+        this.musicFader &&
+        this.musicFader.vuFill &&
+        this._lastMusicMeter !== musicMeterRounded
+      ) {
         // Replaced `height:` with a dynamic `clipPath:`
         this.musicFader.vuFill.styleJs({
           clipPath: `inset(${100 - this.musicMeterLevel}% 0 0 0)`,
         });
+        this._lastMusicMeter = musicMeterRounded;
+      }
 
       const newSessionLevel = this.Forte.getSessionLevel?.() ?? 0;
       this.sessionMeterLevel =
         newSessionLevel >= this.sessionMeterLevel
           ? newSessionLevel
           : Math.max(newSessionLevel, this.sessionMeterLevel * DECAY_RATE);
-      if (this.sessionFader && this.sessionFader.vuFill)
+      const sessionMeterRounded = Math.round(this.sessionMeterLevel * 10) / 10;
+      if (
+        this.sessionFader &&
+        this.sessionFader.vuFill &&
+        this._lastSessionMeter !== sessionMeterRounded
+      ) {
         this.sessionFader.vuFill.styleJs({
           clipPath: `inset(${100 - this.sessionMeterLevel}% 0 0 0)`,
         });
+        this._lastSessionMeter = sessionMeterRounded;
+      }
 
       this.meterFrame = requestAnimationFrame(updateMeters);
     };
     updateMeters();
   }
 
-  /**
-   * Stops the audio level metering animation frame.
-   */
+  /** Stops metering and closes the meter AudioContext. */
   _stopMeters() {
-    if (this.meterFrame) cancelAnimationFrame(this.meterFrame);
+    if (this.meterFrame) {
+      cancelAnimationFrame(this.meterFrame);
+      this.meterFrame = null;
+    }
+    if (this.micAnalyser) {
+      try {
+        this.micAnalyser.disconnect();
+      } catch (e) {}
+      this.micAnalyser = null;
+    }
+    if (this.musicAnalyser) {
+      try {
+        this.musicAnalyser.disconnect();
+      } catch (e) {}
+      this.musicAnalyser = null;
+    }
+    if (this.meterCtx && this.meterCtx.state !== "closed") {
+      this.meterCtx.close();
+    }
+    this.meterCtx = null;
+    this._lastMicMeter = null;
+    this._lastMusicMeter = null;
+    this._lastSessionMeter = null;
   }
 
   /**
