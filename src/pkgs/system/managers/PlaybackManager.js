@@ -1357,6 +1357,35 @@ export default class PlaybackManager {
     }
   }
 
+  /**
+   * Finds the custom score range that covers the given score.
+   */
+  getScoreRangeEntry(libraryInfo, score) {
+    const contents = libraryInfo?.manifest?.additionalContents;
+    const ranges = Array.isArray(contents?.scoreRanges)
+      ? contents.scoreRanges
+      : [];
+    const legacyNarrations = Array.isArray(contents?.scoreNarrations)
+      ? contents.scoreNarrations.map((entry) => ({
+          min: entry?.min,
+          max: entry?.max,
+          narration: entry?.file,
+        }))
+      : [];
+    const candidates = ranges.length > 0 ? ranges : legacyNarrations;
+    const s = Math.max(0, Math.min(100, Math.floor(Number(score) || 0)));
+
+    return (
+      candidates.find((entry) => {
+        if (!entry || typeof entry !== "object") return false;
+        const min = Number(entry.min);
+        const max = Number(entry.max);
+        if (!Number.isFinite(min) || !Number.isFinite(max)) return false;
+        return s >= min && s <= max;
+      }) || null
+    );
+  }
+
   async showPostSongScreen(scoreData) {
     const state = this.ctx.state;
     const dom = this.ctx.dom;
@@ -1507,35 +1536,61 @@ export default class PlaybackManager {
       await new Promise((r) => setTimeout(r, 1000));
       if (isCancelled()) return;
 
-      let fanfareUrl = "/assets/audio/fanfare-2.mid";
-      if (s == 100) fanfareUrl = "/assets/audio/fanfare-4.mid";
-      else if (s >= 70) fanfareUrl = "/assets/audio/fanfare-3.mid";
-      else if (s >= 20) fanfareUrl = "/assets/audio/fanfare.mid";
+      const libraryInfo = root.library?.libraryInfo;
+      const customRange = this.getScoreRangeEntry(libraryInfo, s);
+      const resolveLibraryFileUrl = async (relativePath) => {
+        if (!libraryInfo?.path || !relativePath) return null;
+        const base = String(libraryInfo.path)
+          .replace(/\\/g, "/")
+          .replace(/\/+$/, "");
+        const rel = String(relativePath)
+          .replace(/\\/g, "/")
+          .replace(/^\/+/, "");
+        try {
+          const url = await NetworkingUtility.getFileLink(`${base}/${rel}`);
+          return url?.href || null;
+        } catch (error) {
+          console.warn("[Playback] Failed to resolve score sound:", error);
+          return null;
+        }
+      };
+
+      let defaultFanfareUrl = "/assets/audio/fanfare-2.mid";
+      if (s == 100) defaultFanfareUrl = "/assets/audio/fanfare-4.mid";
+      else if (s >= 70) defaultFanfareUrl = "/assets/audio/fanfare-3.mid";
+      else if (s >= 20) defaultFanfareUrl = "/assets/audio/fanfare.mid";
 
       if (state.isScoreFanfareEnabled && !isRemoteAudience) {
-        const fanfareFinished = await Forte.playSfx(fanfareUrl, 0.5);
+        let fanfareUrl = null;
+        if (customRange?.fanfare) {
+          fanfareUrl = await resolveLibraryFileUrl(customRange.fanfare);
+          if (isCancelled()) return;
+        }
+        if (!fanfareUrl) fanfareUrl = defaultFanfareUrl;
+
+        let fanfareFinished = await Forte.playSfx(fanfareUrl, 0.5);
+        if (
+          !fanfareFinished &&
+          !isCancelled() &&
+          fanfareUrl !== defaultFanfareUrl
+        ) {
+          fanfareFinished = await Forte.playSfx(defaultFanfareUrl, 0.5);
+        }
         if (!fanfareFinished || isCancelled()) return;
       } else {
         await new Promise((r) => setTimeout(r, 4000));
       }
       if (isCancelled()) return;
 
-      let playedNarration = false;
       if (state.isScoreNarrationEnabled && !isRemoteAudience) {
-        const libraryInfo = root.library?.libraryInfo;
-        const narrations =
-          libraryInfo?.manifest?.additionalContents?.scoreNarrations;
-        if (narrations && Array.isArray(narrations)) {
-          const match = narrations.find((n) => s >= n.min && s <= n.max);
-          if (match && match.file) {
-            const joinPath = (p1, p2) =>
-              p1.replace(/\/$/, "") + "/" + p2.replace(/^\//, "");
-            const narrationUrl = await NetworkingUtility.getFileLink(
-              joinPath(libraryInfo.path, match.file),
-            );
+        let playedNarration = false;
+        const customNarration = customRange?.narration;
+        if (customNarration) {
+          const narrationUrl = await resolveLibraryFileUrl(customNarration);
+          if (isCancelled()) return;
+          if (narrationUrl) {
+            playedNarration = await Forte.playSfx(narrationUrl);
             if (isCancelled()) return;
-            await Forte.playSfx(narrationUrl.href);
-            playedNarration = true;
           }
         }
         if (!playedNarration) {
