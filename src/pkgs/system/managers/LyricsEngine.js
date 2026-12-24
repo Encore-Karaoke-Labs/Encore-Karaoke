@@ -261,6 +261,11 @@ export default class LyricsEngine {
     this.hasEnhancedLrc = false;
     this.drawLoopActive = false;
 
+    this._lastLayoutEpoch = -1;
+    this._lastQuantizedTime = -1;
+    this._lastFadeActive = false;
+    this._lastCustomizerOpen = false;
+
     this.remoteLyricsActive = false;
     this.remoteLyricsSongKey = null;
     this.remoteLyricConfig = null;
@@ -272,7 +277,9 @@ export default class LyricsEngine {
     this.boundPlaybackUpdate = null;
 
     this.resizeLyricsCanvas = this.resizeLyricsCanvas.bind(this);
+    this._onVisibilityChange = this._onVisibilityChange.bind(this);
     window.addEventListener("resize", this.resizeLyricsCanvas);
+    document.addEventListener("visibilitychange", this._onVisibilityChange);
   }
 
   init() {
@@ -316,6 +323,10 @@ export default class LyricsEngine {
     this.lyricMode = null;
     this.hasEnhancedLrc = false;
     this.drawLoopActive = false;
+    this._lastLayoutEpoch = -1;
+    this._lastQuantizedTime = -1;
+    this._lastFadeActive = false;
+    this._lastCustomizerOpen = false;
     this.lastLyricsTimeBroadcast = 0;
     this.lastSessionLyricsPayload = null;
     this.lastOverlayTimeBroadcast = 0;
@@ -497,6 +508,23 @@ export default class LyricsEngine {
 
     this.boundTimeUpdate = null;
     this.boundPlaybackUpdate = null;
+
+    document.removeEventListener("visibilitychange", this._onVisibilityChange);
+  }
+
+  /**
+   * Pauses the lyrics draw loop when the tab is hidden
+   */
+  _onVisibilityChange() {
+    if (document.hidden) {
+      this.drawLoopActive = false;
+      if (this.lyricsRafId) {
+        cancelAnimationFrame(this.lyricsRafId);
+        this.lyricsRafId = null;
+      }
+    } else {
+      this._ensureDrawLoop();
+    }
   }
 
   resizeLyricsCanvas() {
@@ -2801,6 +2829,31 @@ export default class LyricsEngine {
     if (this.requestCanvasCacheUpdate) {
       this.updateCanvasCache();
       this.requestCanvasCacheUpdate = false;
+    }
+
+    const quantizedTime = Math.round(currentTime * 100);
+    const now = performance.now();
+    const fadeActive = Boolean(
+      this.nextLineFadeStartMs &&
+      this.nextLineFadeDurationMs > 0 &&
+      now - this.nextLineFadeStartMs < this.nextLineFadeDurationMs,
+    );
+    const isCustomizerOpen =
+      Boolean(this.ctx.state.isLyricCustomizerVisible) &&
+      !this.ctx.state.isInterludeActive;
+
+    const layoutChanged = this._lastLayoutEpoch !== this._layoutEpoch;
+    this._lastLayoutEpoch = this._layoutEpoch;
+
+    const timeChanged = quantizedTime !== this._lastQuantizedTime;
+    this._lastQuantizedTime = quantizedTime;
+
+    const customizerChanged = isCustomizerOpen !== this._lastCustomizerOpen;
+    this._lastCustomizerOpen = isCustomizerOpen;
+
+    if (!layoutChanged && !timeChanged && !fadeActive && !customizerChanged) {
+      this.lyricsRafId = requestAnimationFrame(() => this.drawLyricsFrame());
+      return;
     }
 
     ctx.save();
