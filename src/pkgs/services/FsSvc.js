@@ -410,6 +410,32 @@ const pkg = {
         }
       }
 
+      const manifestScoreSoundFiles = new Set();
+      const addScoreSoundFile = (item) => {
+        if (typeof item !== "string") return;
+        const clean = nfc(item).replace(/\\/g, "/").trim().toLowerCase();
+        if (!clean) return;
+        manifestScoreSoundFiles.add(clean);
+        const basename = clean.split("/").pop();
+        if (basename) {
+          manifestScoreSoundFiles.add(basename);
+        }
+      };
+      const scoreRanges = loadedManifest?.additionalContents?.scoreRanges;
+      if (Array.isArray(scoreRanges)) {
+        for (const range of scoreRanges) {
+          addScoreSoundFile(range?.fanfare);
+          addScoreSoundFile(range?.narration);
+        }
+      }
+      const legacyScoreNarrations =
+        loadedManifest?.additionalContents?.scoreNarrations;
+      if (Array.isArray(legacyScoreNarrations)) {
+        for (const narration of legacyScoreNarrations) {
+          addScoreSoundFile(narration?.file);
+        }
+      }
+
       const audioExtensions = new Set(["wav", "mp3", "m4a", "ogg"]);
       const videoExtensions = new Set(["mp4", "mkv", "webm", "avi"]);
       const validExts = new Set([
@@ -430,7 +456,6 @@ const pkg = {
           const name = nfc(f.name).toLowerCase();
           if (name === "songdb.json" || name === "manifest.json") return false;
           if (manifestBgvFiles.has(name)) return false;
-          if (manifestNumberSoundFiles.has(name)) return false;
           return validExts.has(name.split(".").pop());
         })
         .sort((a, b) => a.name.localeCompare(b.name))
@@ -438,10 +463,7 @@ const pkg = {
         .join("|");
 
       const isSongHub = Boolean(loadedManifest?.flags?.isSongHub);
-      const numberSoundSignature = [...manifestNumberSoundFiles]
-        .sort()
-        .join("|");
-      const currentSignature = `${dbVersion}:${isSongHub ? "sh:1" : "sh:0"}:${numberSoundSignature}:${fileSignatures}`;
+      const currentSignature = `${dbVersion}:${isSongHub ? "sh:1" : "sh:0"}:${fileSignatures}`;
 
       const hasSongDb = files.some(
         (f) =>
@@ -469,6 +491,21 @@ const pkg = {
             : p,
         );
       const toAbsolute = (p) => (p ? `${libraryPath}${p}` : null);
+
+      const isManifestSoundFile = (song) => {
+        const p = nfc(song?.path || "")
+          .replace(/\\/g, "/")
+          .trim()
+          .toLowerCase();
+        if (!p) return false;
+        const basename = p.split("/").pop();
+        return (
+          manifestNumberSoundFiles.has(p) ||
+          manifestNumberSoundFiles.has(basename) ||
+          manifestScoreSoundFiles.has(p) ||
+          manifestScoreSoundFiles.has(basename)
+        );
+      };
 
       const isPlatinumSong = (song) => {
         const p = nfc(song?.path || "").toLowerCase();
@@ -519,8 +556,12 @@ const pkg = {
       }
 
       if (validCacheList) {
-        state.songList = validCacheList.map(hydrateSong);
-        state.newSongs = validNewSongs.map(hydrateSong);
+        state.songList = validCacheList
+          .filter((song) => !isManifestSoundFile(song))
+          .map(hydrateSong);
+        state.newSongs = validNewSongs
+          .filter((song) => !isManifestSoundFile(song))
+          .map(hydrateSong);
         state.currentLibraryPath = libraryPath;
         state.currentManifest = loadedManifest;
         state.isBuilding = false;
@@ -585,6 +626,8 @@ const pkg = {
 
         const fileNameLower = nfc(file.name).toLowerCase();
         if (manifestBgvFiles.has(fileNameLower)) return false;
+        if (manifestNumberSoundFiles.has(fileNameLower)) return false;
+        if (manifestScoreSoundFiles.has(fileNameLower)) return false;
         if (fileNameLower.includes(".chorus.")) return false;
         if (fileNameLower.includes(".training.")) return false;
         if (fileNameLower.endsWith(".cho")) return false; // Auxiliary chorus track for SongHub
