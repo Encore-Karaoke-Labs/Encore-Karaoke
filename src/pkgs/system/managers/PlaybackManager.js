@@ -26,6 +26,11 @@ export default class PlaybackManager {
     this.cdgRenderer = null;
     this.cdgRafId = null;
     this.currentCdgBitmap = null;
+    this._cdgOffscreen = null;
+    this._cdgDirty = false;
+    this._cdgLogicalWidth = 0;
+    this._cdgLogicalHeight = 0;
+    this._cdgDpr = 0;
 
     this.boundTimeUpdate = null;
     this.currentMediaTime = 0;
@@ -963,43 +968,57 @@ export default class PlaybackManager {
             if (frame.isChanged) {
               this.processCdgTransparency(frame.imageData);
 
-              createImageBitmap(frame.imageData)
-                .then((bitmap) => {
-                  this.currentCdgBitmap = bitmap;
-                })
-                .catch((e) =>
-                  console.error("[Encore] CDG ImageBitmap Error:", e),
-                );
+              // Reuse a single offscreen 300x216 canvas for the whole track
+              if (!this._cdgOffscreen) {
+                this._cdgOffscreen = document.createElement("canvas");
+                this._cdgOffscreen.width = 300;
+                this._cdgOffscreen.height = 216;
+              }
+              const offCtx = this._cdgOffscreen.getContext("2d");
+              offCtx.putImageData(frame.imageData, 0, 0);
+
+              this.currentCdgBitmap = this._cdgOffscreen;
+              this._cdgDirty = true;
             }
 
-            if (this.currentCdgBitmap) {
-              const canvas = modules.bgv.getCustomCanvas();
-              const ctx = modules.bgv.getCustomContext();
-              if (!canvas || !ctx) return;
+            const canvas = modules.bgv.getCustomCanvas();
+            const ctx = modules.bgv.getCustomContext();
+            if (!canvas || !ctx) return;
+            if (!this.currentCdgBitmap) return;
 
-              const dpr = window.devicePixelRatio || 1;
-              const logicalWidth = canvas.width / dpr;
-              const logicalHeight = canvas.height / dpr;
+            const dpr = window.devicePixelRatio || 1;
+            const logicalWidth = canvas.width / dpr;
+            const logicalHeight = canvas.height / dpr;
+            const sizeChanged =
+              this._cdgLogicalWidth !== logicalWidth ||
+              this._cdgLogicalHeight !== logicalHeight ||
+              this._cdgDpr !== dpr;
 
-              ctx.clearRect(0, 0, logicalWidth, logicalHeight);
-              ctx.imageSmoothingEnabled = false;
+            if (!this._cdgDirty && !sizeChanged) return;
 
-              ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
-              ctx.fillRect(0, 0, logicalWidth, logicalHeight);
+            this._cdgLogicalWidth = logicalWidth;
+            this._cdgLogicalHeight = logicalHeight;
+            this._cdgDpr = dpr;
+            this._cdgDirty = false;
 
-              const scale = Math.min(
-                logicalWidth / this.currentCdgBitmap.width,
-                logicalHeight / this.currentCdgBitmap.height,
-              );
+            ctx.clearRect(0, 0, logicalWidth, logicalHeight);
+            ctx.imageSmoothingEnabled = false;
 
-              const w = this.currentCdgBitmap.width * scale;
-              const h = this.currentCdgBitmap.height * scale;
+            ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+            ctx.fillRect(0, 0, logicalWidth, logicalHeight);
 
-              const x = (logicalWidth - w) / 2;
-              const y = (logicalHeight - h) / 2;
+            const scale = Math.min(
+              logicalWidth / this.currentCdgBitmap.width,
+              logicalHeight / this.currentCdgBitmap.height,
+            );
 
-              ctx.drawImage(this.currentCdgBitmap, x, y, w, h);
-            }
+            const w = this.currentCdgBitmap.width * scale;
+            const h = this.currentCdgBitmap.height * scale;
+
+            const x = (logicalWidth - w) / 2;
+            const y = (logicalHeight - h) / 2;
+
+            ctx.drawImage(this.currentCdgBitmap, x, y, w, h);
           };
           this.cdgRafId = requestAnimationFrame(renderCdg);
         } catch (e) {
@@ -1149,6 +1168,11 @@ export default class PlaybackManager {
     }
     this.cdgRenderer = null;
     this.currentCdgBitmap = null;
+    this._cdgOffscreen = null;
+    this._cdgDirty = false;
+    this._cdgLogicalWidth = 0;
+    this._cdgLogicalHeight = 0;
+    this._cdgDpr = 0;
     this.ctx.modules.bgv.clearCustomGraphics();
     dom.bgvContainer.classOff("hidden");
     this.ctx.services.Forte.stopTrack();
