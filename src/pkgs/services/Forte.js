@@ -31,7 +31,9 @@ function dispatchPlaybackUpdate() {
       detail: pkg.data.getPlaybackState(),
     }),
   );
-  logVerbose("Dispatching playback update", pkg.data.getPlaybackState());
+  if (state.verbose) {
+    logVerbose("Dispatching playback update", pkg.data.getPlaybackState());
+  }
 }
 
 const pkg = {
