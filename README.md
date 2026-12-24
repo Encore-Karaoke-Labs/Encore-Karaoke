@@ -224,6 +224,7 @@ For the best experience contributing towards Encore, we recommend using [Visual 
   - Creator and designer behind Encore's mascots, Akiyama Hoshi & Kurayami Kai
 - **[RJ Son](https://web.facebook.com/profile.php?id=100077032535557)**
   - Creator of the Hip-Hop and Dance rhythms in Encore's Rhythm Switch feature
+  - Provides concept designs for Encore's next features
 - **[No Kia](https://web.facebook.com/no.kia.677590)**
   - Remastered Encore Sessions sound effects
 - **[MTSyntho](https://github.com/MTSyntho)**
