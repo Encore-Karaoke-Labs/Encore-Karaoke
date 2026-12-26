@@ -2617,7 +2617,7 @@ export default class UIManager {
         type: "range",
         label: "Lyric Font Size",
         min: 0.7,
-        max: 1.5,
+        max: 2.0,
         value: Number(state.lyricFontSizeScale) || 1.0,
         display: `${Math.round((Number(state.lyricFontSizeScale) || 1.0) * 100)}%`,
       },
@@ -2769,7 +2769,7 @@ export default class UIManager {
     } else if (activeIdx === 2) {
       let currentScale = Number(state.lyricFontSizeScale) || 1.0;
       let nextScale = Math.round((currentScale + dir * 0.05) * 100) / 100;
-      nextScale = Math.max(0.7, Math.min(1.5, nextScale));
+      nextScale = Math.max(0.7, Math.min(2.0, nextScale));
       state.lyricFontSizeScale = nextScale;
       this.ctx.config.videoConfig.lyricFontSizeScale = nextScale;
       window.config?.setItem?.("videoConfig.lyricFontSizeScale", nextScale);
