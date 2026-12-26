@@ -11,6 +11,7 @@ import {
 } from "../../../components/index.js";
 import Html from "../../../libs/html.js";
 import NetworkingUtility from "../../../libs/networkingUtility.js";
+import attachScrollScrim from "../../../libs/scrollScrim.js";
 import { isEmbedded } from "../../../libs/platformHints.js";
 import { findSongByCode } from "../../../libs/songLookup.js";
 import { FORMAT_FILTERS } from "./LibraryManager.js";
@@ -442,6 +443,7 @@ export default class UIManager {
     dom.queueList = new Html("div")
       .classOn("queue-list-container")
       .appendTo(dom.queueWindow);
+    attachScrollScrim(dom.queueList);
 
     const queueFooter = new Html("div")
       .classOn("queue-footer", "res-footer")
@@ -536,6 +538,16 @@ export default class UIManager {
         this._scrollRafId = null;
         this.renderVirtualList();
       });
+    });
+    attachScrollScrim(dom.songListContainer, {
+      getTopOffset: (container) => {
+        const header = container.querySelector(".song-list-header");
+        if (!header) return 0;
+        return (
+          header.getBoundingClientRect().bottom -
+          container.getBoundingClientRect().top
+        );
+      },
     });
 
     // Bottom Actions
@@ -653,6 +665,7 @@ export default class UIManager {
         this.renderSearchWindow();
       });
     });
+    attachScrollScrim(dom.searchResultsContainer);
 
     const searchFooter = new Html("div")
       .classOn("search-footer", "res-footer")
@@ -1240,6 +1253,7 @@ export default class UIManager {
     dom.recordingsList = new Html("div")
       .classOn("recordings-list")
       .appendTo(recContent);
+    attachScrollScrim(dom.recordingsList);
 
     const recFooter = new Html("div")
       .classOn("recordings-footer", "res-footer")
@@ -1946,6 +1960,8 @@ export default class UIManager {
 
           if (state.highlightedIndex === 0) {
             container.scrollTop = 0;
+          } else if (state.highlightedIndex === state.songList.length - 1) {
+            container.scrollTop = container.scrollHeight;
           } else if (actualItemTop < viewTop + headerSafeZone) {
             container.scrollTop = actualItemTop - headerSafeZone;
           } else if (actualItemBottom > viewBottom - bottomPadding) {
@@ -2234,7 +2250,9 @@ export default class UIManager {
 
   updateQueueHighlight() {
     this.updateQueueFooter();
-    this.ctx.dom.queueList.qsa(".queue-result-item").forEach((item, idx) => {
+    const container = this.ctx.dom.queueList.elm;
+    const items = this.ctx.dom.queueList.qsa(".queue-result-item");
+    items.forEach((item, idx) => {
       const isHighlighted = idx === this.ctx.state.highlightedQueueIndex;
       item[isHighlighted ? "classOn" : "classOff"]("highlighted");
 
@@ -2248,7 +2266,10 @@ export default class UIManager {
       }
 
       if (isHighlighted) {
-        item.elm.scrollIntoView({ block: "nearest" });
+        if (idx === 0) container.scrollTop = 0;
+        else if (idx === items.length - 1)
+          container.scrollTop = container.scrollHeight;
+        else item.elm.scrollIntoView({ block: "nearest" });
       }
     });
   }
@@ -2421,7 +2442,10 @@ export default class UIManager {
       const rowBottom = rowTop + rowHeight;
       const viewTop = container.scrollTop;
       const viewBottom = viewTop + container.clientHeight;
-      if (rowTop < viewTop) container.scrollTop = rowTop;
+      if (index === 0) container.scrollTop = 0;
+      else if (index === list.length - 1)
+        container.scrollTop = container.scrollHeight;
+      else if (rowTop < viewTop) container.scrollTop = rowTop;
       else if (rowBottom > viewBottom)
         container.scrollTop = rowBottom - container.clientHeight;
       this.renderSearchWindow();
@@ -2479,6 +2503,7 @@ export default class UIManager {
     dom.lyricCustomizerBody = new Html("div")
       .classOn("lyric-customizer-body")
       .appendTo(dom.lyricCustomizerWindow);
+    attachScrollScrim(dom.lyricCustomizerBody);
 
     const footer = new Html("div")
       .classOn("lyric-customizer-footer", "res-footer")
@@ -2719,10 +2744,15 @@ export default class UIManager {
       }
     });
 
-    dom.lyricCustomizerBody.elm.scrollTop = previousScroll;
-    dom.lyricCustomizerBody.elm
-      .querySelector(".lyric-customizer-item.active")
-      ?.scrollIntoView({ block: "nearest" });
+    const bodyEl = dom.lyricCustomizerBody.elm;
+    bodyEl.scrollTop = previousScroll;
+    if (activeIdx === 0) bodyEl.scrollTop = 0;
+    else if (activeIdx === options.length - 1)
+      bodyEl.scrollTop = bodyEl.scrollHeight;
+    else
+      bodyEl
+        .querySelector(".lyric-customizer-item.active")
+        ?.scrollIntoView({ block: "nearest" });
   }
 
   adjustLyricCustomizer(dir) {
