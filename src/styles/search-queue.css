@@ -14,6 +14,23 @@
   pointer-events: all;
 }
 
+.overlay-ui > .scroll-scrim-wrap {
+  width: 90%;
+  max-width: 1400px;
+  height: 80vh;
+  flex: 0 0 auto;
+  min-height: 0;
+}
+
+.overlay-ui > .scroll-scrim-wrap:has(> .song-list-container.hidden) {
+  display: none;
+}
+
+.overlay-ui > .scroll-scrim-wrap > .song-list-container {
+  width: 100%;
+  height: 100%;
+}
+
 .song-list-container {
   width: 90%;
   max-width: 1400px;
