@@ -9,6 +9,10 @@
   pointer-events: none;
 }
 
+.mode-menu.is-typing .overlay-ui > .scroll-scrim-wrap > .scroll-scrim {
+  opacity: 0;
+}
+
 .mode-menu:not(.is-typing) .song-list-container {
   opacity: 1;
   pointer-events: all;
