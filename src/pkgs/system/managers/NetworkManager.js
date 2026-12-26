@@ -16,6 +16,7 @@ export default class NetworkManager {
     this.remotePeerId = null;
     this.remoteConnections = new Map();
     this.remotePeerRetryTimer = null;
+    this._songListSendTokens = new Map();
 
     this.ctx.state.knownRemotes = {};
     this.ctx.state.activeSockets = {};
@@ -141,6 +142,10 @@ export default class NetworkManager {
 
     conn.on("close", cleanup);
     conn.on("error", cleanup);
+  }
+
+  _yieldToMainThread() {
+    return new Promise((resolve) => setTimeout(resolve, 0));
   }
 
   /**
@@ -602,9 +607,13 @@ export default class NetworkManager {
         this.ctx.dom.searchInput.elm.value = d.value;
         root.library.performSearch(d.value);
         break;
-      case "get_song_list":
+      case "get_song_list": {
         const chunkSize = 250;
         const totalSongs = state.songList.length;
+        const requestToken =
+          (this._songListSendTokens.get(cmd.identity) || 0) + 1;
+        this._songListSendTokens.set(cmd.identity, requestToken);
+        const isPeerRemote = this.remoteConnections.has(cmd.identity);
 
         if (totalSongs === 0) {
           this.sendToRemote(cmd.identity, {
@@ -615,7 +624,18 @@ export default class NetworkManager {
           break;
         }
 
+        let batchStart = performance.now();
         for (let i = 0; i < totalSongs; i += chunkSize) {
+          if (this._songListSendTokens.get(cmd.identity) !== requestToken) {
+            break;
+          }
+          if (
+            isPeerRemote &&
+            !this.remoteConnections.get(cmd.identity)?.conn?.open
+          ) {
+            break;
+          }
+
           const chunk = state.songList.slice(i, i + chunkSize).map((s) => ({
             code: s.code,
             title: s.title,
@@ -631,8 +651,18 @@ export default class NetworkManager {
             contents: chunk,
             isLast: i + chunkSize >= totalSongs,
           });
+
+          if (performance.now() - batchStart >= 8) {
+            await this._yieldToMainThread();
+            batchStart = performance.now();
+          }
+        }
+
+        if (this._songListSendTokens.get(cmd.identity) === requestToken) {
+          this._songListSendTokens.delete(cmd.identity);
         }
         break;
+      }
 
       case "remote_local_search":
         const rawQuery = d.value || "";
