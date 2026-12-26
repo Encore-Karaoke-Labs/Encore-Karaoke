@@ -372,3 +372,45 @@ input[type="range"]::-moz-range-thumb {
 ::-webkit-scrollbar {
   display: none;
 }
+
+/* -- Scroll Gradient Scrims -- */
+.scroll-scrim-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.scroll-scrim {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2.5rem;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+
+.scroll-scrim.visible {
+  opacity: 1;
+}
+
+.scroll-scrim-top {
+  top: 0;
+  background: linear-gradient(
+    to bottom,
+    rgba(10, 10, 20, 0.92),
+    rgba(10, 10, 20, 0)
+  );
+}
+
+.scroll-scrim-bottom {
+  bottom: 0;
+  background: linear-gradient(
+    to top,
+    rgba(10, 10, 20, 0.92),
+    rgba(10, 10, 20, 0)
+  );
+}
