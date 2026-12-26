@@ -2,6 +2,7 @@ import Button from "../../../components/Button.js";
 import ProgressBar from "../../../components/ProgressBar.js";
 import Html from "../../../libs/html.js";
 import NetworkingUtility from "../../../libs/networkingUtility.js";
+import attachScrollScrim from "../../../libs/scrollScrim.js";
 import { hasPlatformHint } from "../../../libs/platformHints.js";
 import { findSongByCode as lookupSongByCode } from "../../../libs/songLookup.js";
 
@@ -1979,13 +1980,20 @@ export default class SetupManager {
         }
         if (tiles[idx]) {
           tiles[idx].classList.add("active");
-          if (idx >= 2) {
-            tiles[idx].scrollIntoView({ block: "nearest", behavior: "auto" });
-          } else {
-            const scrollWrapper = document.querySelector(
-              ".dashboard-scroll-wrapper",
-            );
-            if (scrollWrapper) scrollWrapper.scrollTop = 0;
+          const scrollWrapper = document.querySelector(
+            ".dashboard-scroll-wrapper",
+          );
+          const row = Math.floor(idx / cols);
+          const totalRows = Math.ceil(total / cols);
+          if (scrollWrapper) {
+            if (row === 0) scrollWrapper.scrollTop = 0;
+            else if (row === totalRows - 1)
+              scrollWrapper.scrollTop = scrollWrapper.scrollHeight;
+            else
+              tiles[idx].scrollIntoView({
+                block: "nearest",
+                behavior: "auto",
+              });
           }
         }
         this.setupState.dashboardIndex = idx;
@@ -2042,10 +2050,16 @@ export default class SetupManager {
         }
         if (rows[newIndex]) {
           rows[newIndex].classList.add("active");
-          rows[newIndex].scrollIntoView({
-            block: "nearest",
-            behavior: "smooth",
-          });
+          if (listEl) {
+            if (newIndex === 0) listEl.scrollTop = 0;
+            else if (newIndex === items.length - 1)
+              listEl.scrollTop = listEl.scrollHeight;
+            else
+              rows[newIndex].scrollIntoView({
+                block: "nearest",
+                behavior: "smooth",
+              });
+          }
         }
         this.setupState.submenuIndex = newIndex;
       }
@@ -3677,6 +3691,7 @@ export default class SetupManager {
       .appendTo(box);
 
     this.licensesListEl = listContainer.elm;
+    attachScrollScrim(listContainer);
 
     const data = this.setupState.licensesData || [];
     const ITEM_HEIGHT = 75;
@@ -3830,6 +3845,7 @@ export default class SetupManager {
         paddingTop: "0.5rem",
       })
       .appendTo(container);
+    attachScrollScrim(scrollWrapper);
     const grid = new Html("div")
       .classOn("setup-grid")
       .styleJs({
@@ -3893,8 +3909,12 @@ export default class SetupManager {
       if (scrollWrapper.elm) {
         const activeTile = document.querySelector(".setup-tile.active");
         if (activeTile) {
-          if (this.setupState.dashboardIndex < 2)
-            scrollWrapper.elm.scrollTop = 0;
+          const cols = 2;
+          const row = Math.floor(this.setupState.dashboardIndex / cols);
+          const totalRows = Math.ceil(this.DASHBOARD_TILES.length / cols);
+          if (row === 0) scrollWrapper.elm.scrollTop = 0;
+          else if (row === totalRows - 1)
+            scrollWrapper.elm.scrollTop = scrollWrapper.elm.scrollHeight;
           else
             activeTile.scrollIntoView({ block: "nearest", behavior: "auto" });
         }
@@ -3910,6 +3930,7 @@ export default class SetupManager {
       .text(menuData.title)
       .appendTo(panel);
     const list = new Html("div").classOn("submenu-list").appendTo(panel);
+    attachScrollScrim(list);
     list.on("scroll", () => {
       this.setupState.submenuScrollTop = list.elm.scrollTop;
       const maxScroll = list.elm.scrollHeight - list.elm.clientHeight;
