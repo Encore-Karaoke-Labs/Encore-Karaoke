@@ -134,6 +134,35 @@ async function readClientCookie(ses: Session): Promise<string | null> {
   return match?.value || null;
 }
 
+const CLERK_CLIENT_COOKIE_TTL_SECONDS = 315360000;
+
+function cookieExpiryFromHeader(raw: string): number | null {
+  let maxAge: number | null = null;
+  let expires: number | null = null;
+
+  for (const part of raw.split(";").slice(1)) {
+    const trimmed = part.trim();
+    const eq = trimmed.indexOf("=");
+    if (eq === -1) continue;
+
+    const key = trimmed.slice(0, eq).trim().toLowerCase();
+    const value = trimmed.slice(eq + 1).trim();
+
+    if (key === "max-age") {
+      const seconds = Number(value);
+      if (Number.isFinite(seconds)) maxAge = seconds;
+    } else if (key === "expires") {
+      const parsed = Date.parse(value);
+      if (Number.isFinite(parsed)) expires = Math.floor(parsed / 1000);
+    }
+  }
+
+  const now = Math.floor(Date.now() / 1000);
+  if (maxAge !== null) return now + maxAge;
+  if (expires !== null) return expires;
+  return null;
+}
+
 async function persistRotatedClientCookie(
   ses: Session,
   setCookies: string[],
@@ -153,6 +182,10 @@ async function persistRotatedClientCookie(
     const existing = await ses.cookies.get({ name: CLERK_CLIENT_COOKIE });
     if (existing.some((cookie) => cookie.value === value)) return;
 
+    const expirationDate =
+      cookieExpiryFromHeader(raw) ??
+      Math.floor(Date.now() / 1000) + CLERK_CLIENT_COOKIE_TTL_SECONDS;
+
     await ses.cookies.set({
       url: `${CLERK_FRONTEND_API}/`,
       name: CLERK_CLIENT_COOKIE,
@@ -162,7 +195,9 @@ async function persistRotatedClientCookie(
       secure: true,
       httpOnly: true,
       sameSite: "lax",
+      expirationDate,
     });
+    await ses.cookies.flushStore();
   } catch (error) {
     logger.warn(
       "CLERK",
@@ -553,9 +588,10 @@ async function createEmailSignIn(
     throw new Error("This account has no email address available for a code.");
   }
 
+  const freshCookie = (await readClientCookie(ses)) ?? cookie;
   await clerkFormRequest(
     ses,
-    cookie,
+    freshCookie,
     `/v1/client/sign_ins/${attempt.id}/prepare_first_factor`,
     { strategy, email_address_id: factor.email_address_id },
   );
@@ -674,9 +710,10 @@ async function submitPasswordReset(
 
   let attempt = getSignInAttempt(verified);
   if (attempt?.status !== "complete") {
+    const freshCookie = (await readClientCookie(ses)) ?? cookie;
     const reset = await clerkFormRequest(
       ses,
-      cookie,
+      freshCookie,
       `/v1/client/sign_ins/${pendingSignIn.id}/reset_password`,
       { password },
     );
